@@ -107,7 +107,10 @@
     </div>
     <section id="game-panel" class="game-panel" role="tabpanel" aria-labelledby="tab-game" hidden>
       <div class="game-toolbar">
-        <label class="show-option"><input id="cardboard-show" type="checkbox"> Картонное шоу</label>
+        <div class="show-option" role="radiogroup" aria-label="Оформление сцены">
+        <label><input type="radio" name="cardboard-show-mode" value="classic" checked><span>Обычный вид</span></label>
+        <label><input id="cardboard-show" type="radio" name="cardboard-show-mode" value="cardboard"><span>Картонное шоу</span></label>
+      </div>
       </div>
       <div class="stage-preview">
         <p id="stage-waiting" class="stage-waiting" role="status">Трансляция появится после запуска сервера</p>
@@ -121,7 +124,10 @@
     <button class="edge-trigger" type="button" aria-label="Показать управление трансляцией"><span></span></button>
     <nav class="floating-bar" aria-label="Управление трансляцией">
       <span class="floating-brand">HomeAuction</span>
-      <label class="show-option"><input id="immersive-cardboard-show" type="checkbox"> Картонное шоу</label>
+      <div class="show-option" role="radiogroup" aria-label="Оформление сцены">
+        <label><input type="radio" name="immersive-cardboard-show-mode" value="classic" checked><span>Обычный вид</span></label>
+        <label><input id="immersive-cardboard-show" type="radio" name="immersive-cardboard-show-mode" value="cardboard"><span>Картонное шоу</span></label>
+      </div>
       <button id="immersive-management" class="button secondary" type="button">Управление</button>
       <button id="immersive-exit" class="button secondary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"/></svg><span id="immersive-exit-label">Выйти из полного экрана</span><span id="immersive-exit-keycap" class="keycap">Esc</span></button>
     </nav>

@@ -10,6 +10,7 @@ export function createPoolTimerDisplay(container) {
 
     const running = timer.status === 'running';
     const expired = timer.status === 'expired';
+    container.dataset.status = timer.status;
     const deadline = performance.now() + timer.remainingMs;
     label.textContent = expired ? 'Время ставок вышло' : running ? 'До конца ставок' : 'Таймер на паузе';
     clock.hidden = expired;

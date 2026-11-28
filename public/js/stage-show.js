@@ -83,6 +83,12 @@ export function updateShowHost(state, scene) {
   host.style.setProperty('--silhouette-top', scene.revealing ? '12%' : host.dataset.side === 'right' ? '17%' : '4%');
   if (bubble.textContent !== line) bubble.textContent = line;
   bubble.hidden = !line;
+  if (host.dataset.side === 'right') {
+    const history = document.querySelector('.history-column');
+    const hostRect = host.getBoundingClientRect();
+    const top = bubble.hidden ? hostRect.top + hostRect.height * .17 : bubble.getBoundingClientRect().top;
+    history.style.setProperty('--history-space', Math.max(0, top - history.getBoundingClientRect().top - 12) + 'px');
+  }
   if (lastPose === pose) return;
   setPose(pose);
   poseAnimation?.cancel();

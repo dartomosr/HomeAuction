@@ -534,7 +534,15 @@
     drawImage(ctx, fx, 1 - smooth((t - .68) / .32));
     ctx.restore();
   }
-  const animations = { fold, glass, blast, shot, bubble, slash, split, glitch, pixels, vortex };
+  function paper(ctx, fx, t) {
+    for (const scrap of fx.fragments) {
+      const fall = Math.max(0, t - scrap.delay);
+      const sway = Math.sin(fall * 8 + scrap.spin) * fall * 42 * fx.scale;
+      shard(ctx, fx, scrap, sway, fall * fall * fx.height * .8,
+        scrap.spin * fall, clamp((1 - t) * 5));
+    }
+  }
+  const animations = { fold, paper, glass, blast, shot, bubble, slash, split, glitch, pixels, vortex };
   class WheelSectorEffects {
     constructor(canvas) {
       this.canvas = canvas;

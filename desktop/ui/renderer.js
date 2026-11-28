@@ -145,15 +145,20 @@ for (const name of ['management', 'game']) {
     document.getElementById(`tab-${next}`).focus();
   });
 }
-immersiveShowOption.checked = showOption.checked = localStorage.getItem('homeauction.cardboardShow') === 'true';
+function selectStageStyle(enabled) {
+  for (const option of [showOption, immersiveShowOption]) {
+    const group = option.closest('.show-option');
+    group.querySelector(enabled ? '[value="cardboard"]' : '[value="classic"]').checked = true;
+  }
+}
+selectStageStyle(localStorage.getItem('homeauction.cardboardShow') === 'true');
 function publishShowOption() {
   postToStage({ type: 'homeauction:cardboard-show', enabled: showOption.checked });
 }
-for (const option of [showOption, immersiveShowOption]) {
+for (const option of document.querySelectorAll('.show-option input')) {
   option.addEventListener('change', () => {
-    const enabled = option.checked;
-    showOption.checked = enabled;
-    immersiveShowOption.checked = enabled;
+    const enabled = option.value === 'cardboard';
+    selectStageStyle(enabled);
     localStorage.setItem('homeauction.cardboardShow', String(enabled));
     publishShowOption();
   });

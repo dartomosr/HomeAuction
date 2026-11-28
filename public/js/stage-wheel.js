@@ -171,7 +171,7 @@ export class StageWheel {
       document.body.style.setProperty('--duel-one', alive[0].color);
       document.body.style.setProperty('--duel-two', alive[1].color);
     }
-    const signature = JSON.stringify([alive, history, winner?.id]);
+    const signature = JSON.stringify([alive, history, winner?.id, document.body.classList.contains('cardboard')]);
     if (signature !== this.listSignature) {
       this.listSignature = signature;
       const list = byId('contenders');
@@ -183,7 +183,7 @@ export class StageWheel {
         card.prepend(node('span', 'history-order', `ВЫЛЕТ / ${String(i + 1).padStart(2, '0')}`));
         return card;
       }));
-      if (!history.length) historyNode.append(node('p', 'empty-history', `РАУНД ${String(Math.max(1, round)).padStart(2, '0')}`));
+      if (!history.length) historyNode.append(node('p', 'empty-history', document.body.classList.contains('cardboard') ? 'Пока никто не выбыл' : `РАУНД ${String(Math.max(1, round)).padStart(2, '0')}`));
       for (const card of historyNode.children) {
         const source = old.get(card.dataset.id);
         if (!source || this.silentUpdate || this.reduced() || !this.active()) continue;
@@ -346,7 +346,7 @@ export class StageWheel {
     this.sound.play('elimination');
     const index = slices.findIndex(slice => slice.id === item.id);
     if (index >= 0 && !this.reduced() && this.active() && this.geometry?.width) {
-      this.fx.start({ wheelCanvas: this.canvas, geometry: this.geometry, index, slices, rotation: this.rotation, kind: 'glass', duration: 1800 });
+      this.fx.start({ wheelCanvas: this.canvas, geometry: this.geometry, index, slices, rotation: this.rotation, kind: document.body.classList.contains('cardboard') ? 'paper' : 'glass', duration: 1800 });
     }
     this.draw();
     this.bannerExitTimer = setTimeout(() => {

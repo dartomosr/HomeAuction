@@ -84,8 +84,20 @@ export class StageFinale {
   }
 
   renderPage() {
-    if (!this.cards || !this.viewport.clientHeight || this.scene.inert) return;
+    if (!this.cards || this.scene.inert) return;
+    const cardboard = this.scene.closest('.cardboard') !== null;
     const columns = this.cards.length >= 6 ? 2 : 1;
+    if (cardboard) {
+      byId('finale-pagination').hidden = true;
+      if (this.pageSignature !== 'cardboard') {
+        this.pageSignature = 'cardboard';
+        this.list.replaceChildren(...(this.cards.length ? this.cards : [element('li', 'finale-empty', 'Нет участников раунда')]));
+        this.resetScroll();
+      }
+      return;
+    }
+    if (!this.viewport.clientHeight) return;
+    if (this.pageSignature === 'cardboard') this.resetScroll();
     this.list.dataset.columns = columns;
     const style = getComputedStyle(this.list);
     const gap = parseFloat(style.rowGap);
@@ -109,6 +121,34 @@ export class StageFinale {
   changePage(step) {
     this.page = (this.page + step + this.pages) % this.pages;
     this.renderPage();
+  }
+
+  resetScroll() {
+    this.viewport.scrollTop = 0;
+    this.scrollPosition = 0;
+    this.scrollDirection = 1;
+    this.scrollResumeAt = null;
+  }
+
+  scroll(now, delta, active) {
+    if (!active || this.scene.hidden || this.scene.inert) {
+      this.scrollResumeAt = null;
+      return;
+    }
+    const limit = this.viewport.scrollHeight - this.viewport.clientHeight;
+    if (limit <= 1) {
+      this.resetScroll();
+      return;
+    }
+    this.scrollResumeAt ??= now + 3200;
+    if (now < this.scrollResumeAt) return;
+    this.scrollPosition = Math.max(0, Math.min(limit,
+      this.scrollPosition + this.scrollDirection * Math.min(delta, 50) * .045));
+    this.viewport.scrollTop = this.scrollPosition;
+    if (this.scrollPosition === limit || this.scrollPosition === 0) {
+      this.scrollDirection = this.scrollPosition === limit ? -1 : 1;
+      this.scrollResumeAt = now + 2400;
+    }
   }
 
   reset() {

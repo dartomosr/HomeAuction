@@ -146,3 +146,9 @@ body.windowed-immersive #immersive-exit-keycap { display: none; }
 .show-option { display:inline-flex; align-items:center; gap:.6em; white-space:nowrap; cursor:pointer; }
 .floating-bar .show-option { font-size: 13px; }
 .show-option input { flex:none; margin:0; width:1.2em; height:1.2em; accent-color:#bd90bd; }
+.show-option { position:relative; gap:0; padding:3px; border:1px solid #b88d9c; border-radius:24px; background:#372c42; }
+.show-option input { position:absolute; opacity:0; width:1px; height:1px; }
+.show-option label { cursor:pointer; }
+.show-option span { display:block; padding:.34em .72em; border-radius:20px; color:#e6d4df; }
+.show-option input:checked + span { background:#f1d6ba; color:#422532; }
+.show-option:focus-within { outline:2px solid #ffe6c4; outline-offset:2px; }

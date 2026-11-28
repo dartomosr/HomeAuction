@@ -224,7 +224,8 @@ function renderPlayers(changes) {
   const players = snapshot?.players || [];
   const pages = Math.max(1, Math.ceil(players.length / capacity.players));
   playerPage %= pages;
-  const desired = players.slice(playerPage * capacity.players, (playerPage + 1) * capacity.players).map((player, index) => {
+  const visible = document.body.classList.contains('cardboard') ? players : players.slice(playerPage * capacity.players, (playerPage + 1) * capacity.players);
+  const desired = visible.map((player, index) => {
     let card = playerNodes.get(player.id);
     const fresh = !card?.isConnected;
     if (!card) {
@@ -257,7 +258,7 @@ function renderPlayers(changes) {
   const ids = new Set(players.map(player => player.id));
   for (const id of playerNodes.keys()) if (!ids.has(id)) playerNodes.delete(id);
   playersNode.style.setProperty('--player-columns', Math.min(capacity.players, Math.max(1, desired.length)));
-  byId('players-page').textContent = pages > 1 ? `Участники ${playerPage + 1} / ${pages}` : 'ВМЕСТЕ ИНТЕРЕСНЕЕ';
+  byId('players-page').textContent = pages > 1 ? `Участники ${playerPage + 1} / ${pages}` : '';
   byId('player-count').textContent = `${players.length} в комнате`;
 }
 
@@ -309,10 +310,16 @@ function renderScenes(state, pool) {
       const arena = byId('wheel-arena').getBoundingClientRect();
       const hero = finale.hero.getBoundingClientRect();
       const offset = arena.top + arena.height / 2 - hero.top - hero.height / 2;
-      move(finale.hero, [
+      const cardboard = document.body.classList.contains('cardboard');
+      const lift = cardboard ? [
+        { opacity: 0, clipPath: 'polygon(50% 50%, 90% 5%, 100% 12%, 100% 88%)',
+          transform: `translate(${arena.left + arena.width / 2 - hero.left - hero.width / 2}px, ${offset}px) perspective(900px) rotateY(-76deg) scale(.45)` },
+        { opacity: 1, clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 100%)', transform: 'none' }
+      ] : [
         { opacity: 0, transform: `translateY(${offset}px) scale(.72)` },
         { opacity: 1, transform: 'none' }
-      ], { duration: 960, easing: 'cubic-bezier(.19,1,.28,1)' });
+      ];
+      move(finale.hero, lift, { duration: cardboard ? 1200 : 960, easing: 'cubic-bezier(.19,1,.28,1)' });
       move(finale.scene.querySelector('.finale-light'), [{ opacity: 0 }, { opacity: 1 }], { duration: 1050 });
       wheelFade = move(wheelScene, [
         { opacity: 1, transform: 'none' },
@@ -744,25 +751,42 @@ window.addEventListener('resize', () => {
   });
 });
 motionPreference.addEventListener('change', () => { cancelPageTurn(); cancelReveal(); wheel.clearMotion(); render(); wheel.draw(); });
+let rosterPosition = 0;
+let rosterDirection = 1;
+let rosterHoldUntil = 0;
+function scrollRoster(now, delta) {
+  const limit = playersNode.scrollWidth - playersNode.clientWidth;
+  if (limit <= 0) {
+    rosterPosition = 0;
+    rosterDirection = 1;
+    rosterHoldUntil = now + 1200;
+    return;
+  }
+  if (now < rosterHoldUntil || playersNode.matches(':hover, :focus-within')) {
+    rosterPosition = playersNode.scrollLeft;
+    return;
+  }
+  rosterPosition = Math.min(limit, Math.max(0, rosterPosition + rosterDirection * Math.min(delta, 80) * .035));
+  playersNode.scrollLeft = rosterPosition;
+  if (rosterPosition === limit || rosterPosition === 0) {
+    rosterDirection = rosterPosition === limit ? -1 : 1;
+    rosterHoldUntil = now + 1500;
+  }
+}
 let nextHostUpdate = 0;
-let finaleElapsed = 0;
 function clock(now) {
   wheel.tickBackdrop(now);
   const running = active() && connected && snapshot?.phase === 'POOL' && !changingPage;
   const step = advanceCarousel(elapsed, now - previousTime, running);
   if (active() && document.body.classList.contains('cardboard')) {
+    if (snapshot?.phase === 'POOL' && !motionPreference.matches) scrollRoster(now, now - previousTime);
     if (now >= nextHostUpdate) {
       refreshHost();
       nextHostUpdate = now + 200;
     }
-    if (finale.scene.hidden || finale.scene.inert) finaleElapsed = 0;
-    else if (finale.pages > 1) {
-      finaleElapsed += Math.min(250, now - previousTime);
-      if (finaleElapsed >= PAGE_DURATION) {
-        finale.changePage(1);
-        finaleElapsed = 0;
-      }
-    }
+  }
+  if (document.body.classList.contains('cardboard')) {
+    finale.scroll(now, now - previousTime, active());
   }
   previousTime = now;
   elapsed = step.elapsed;

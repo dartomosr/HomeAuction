@@ -53,8 +53,8 @@
 .cardboard .lot-surface { animation:none; border-top:4px solid var(--print-color,#d2a687); }
 .cardboard .placeholder .lot-surface { background:#6c404730; color:#ffe9cb; border:1px dashed #f4cd9e88; box-shadow:none; }
 .cardboard .placeholder small { color:#f7dccc; }
-.cardboard :is(.roster,.join,.finale-card) { background:#583744; border:1px solid #dab38c; border-radius:8px; }
-.cardboard .history-column { align-self:start; height:34%; }
+.cardboard :is(.roster,.join) { background:#583744; border:1px solid #dab38c; border-radius:8px; }
+.cardboard .history-column { align-self:start; height:var(--history-space,50%); max-height:100%; }
 .cardboard .contenders-column { height:100%; }
 .cardboard .wheel-scene { grid-template-columns:minmax(0,1.1fr) minmax(0,2.65fr) minmax(0,.95fr); }
 .cardboard .wheel-arena { width:min(100%,79vh); }
@@ -235,15 +235,6 @@
 }
 
 .cardboard .show-host[data-side="right"] .show-line { left:11%; right:9%; }
-.cardboard .finale-hall:has(.finale-players > :only-child):has(.finale-pagination[hidden]) {
-  align-self:start;
-  grid-template-rows:auto auto;
-  padding-bottom:2vh;
-}
-.cardboard .finale:has(.finale-players > :only-child):has(.finale-pagination[hidden]) {
-  grid-template-rows:minmax(0,1fr) auto;
-  padding-block:8vh;
-}
 /* Backdrop, hanging paper ornaments and beams behind the playing surface. */
 .show-scenery { display:none; }
 .cardboard .show-scenery {
@@ -332,4 +323,72 @@
   .cardboard[data-paused="true"] .show-scenery *,
   .cardboard[data-paused="true"] .show-scenery::before,
   .cardboard[data-paused="true"] .show-scenery::after { animation-play-state:paused; }
+}
+.cardboard #players-page,.cardboard .secret-chip { display:none; }
+.cardboard .players { display:flex; overflow-x:auto; scrollbar-width:thin; padding-block:3px; }
+.cardboard .player { flex:1 0 clamp(110px,9vw,220px); min-width:0; }
+.cardboard .player-badge { white-space:nowrap; }
+.cardboard .reaction { font-size:clamp(12px,1.05vw,24px); }
+.cardboard .readiness { position:static; overflow:visible; filter:none; transform:none; }
+.cardboard #stage-pool-timer { position:absolute; top:calc(100% + 2vh); left:4vw; width:20vw; box-sizing:border-box; padding:.45em .75em; border:3px double #a87857; background:#ffe8bf; color:#503041; font-size:clamp(11px,1.15vw,26px); box-shadow:2px 3px #603546; }
+.cardboard #stage-pool-timer strong { color:inherit; }
+.cardboard #stage-pool-timer[data-status="paused"] strong::before { content:'Ⅱ '; }
+.cardboard.reveal-mode .show-line { bottom:102%; }
+.cardboard.curtain-reveal .investor-chips { font-size:clamp(10px,min(6.4cqh,4.6cqw),23px); }
+.cardboard.curtain-reveal .investor-name { line-height:1.5; padding-block:.1em; }
+.cardboard .wheel-column .column-heading h2 { color:#fff2d7; font-size:clamp(13px,1.12vw,25px); text-shadow:0 1px 2px #502f40; }
+.cardboard .empty-history { background:#f2d9b1; color:#563544; border:2px dashed #91674e; border-radius:3px; }
+.cardboard .empty-history::before { content:'✦'; width:auto; height:auto; border:0; margin:0; box-shadow:none; animation:none; }
+.cardboard .elimination-banner { color:#452a36; background:linear-gradient(100deg,#ffecc8,#f1cba0); border:4px double #8a5b4b; border-radius:4px; box-shadow:5px 7px #60394a; backdrop-filter:none; }
+.cardboard .elimination-banner :is(h2,b,strong,.elimination-risk,.burned-label,.burned-chip) { color:#583342; }
+.cardboard .elimination-banner .eyebrow { display:inline-block; color:#792f41; background:#fff1d3; border:2px solid currentColor; border-radius:3px; padding:.18em .55em; transform:rotate(-2deg); }
+.cardboard .finale { grid-template-rows:minmax(0,1fr) minmax(0,1.1fr); }
+.cardboard .finale-backers {
+  width:fit-content; max-width:100%; flex-wrap:wrap; column-gap:0; row-gap:.35em;
+  padding-top:.55em; border-top:1px solid #9b684f77;
+}
+.cardboard .finale-backer {
+  display:flex; flex-wrap:wrap; justify-content:center; gap:.1em .5em;
+  padding:0 clamp(6px,1vw,16px); border:0; border-radius:0; background:none;
+  color:#613744; font:700 clamp(11px,min(1.12vw,2.2vh),20px)/1.25 Georgia,serif;
+}
+.cardboard .finale-backer + .finale-backer { border-inline-start:1px solid #9b684f77; }
+.cardboard .finale-backer::before { display:none; }
+.cardboard .finale-backer-name { overflow:visible; white-space:normal; overflow-wrap:anywhere; }
+.cardboard .finale-backer b { color:#704330; font-size:.86em; }
+
+.cardboard .finale-hall {
+  align-self:start; max-height:100%;
+  color:#4c303b; background:#f3dbb9; border:3px double #9c6f59;
+  box-shadow:4px 5px #593542; padding:clamp(7px,1.25vh,17px) clamp(9px,1.6vw,24px);
+  gap:clamp(6px,1vh,12px);
+}
+.cardboard .finale-hall-heading {
+  place-items:center start; min-height:0; padding-bottom:.35em;
+  border:0; border-bottom:2px solid #93614c; font-size:clamp(15px,2.6vh,29px);
+}
+.cardboard .finale-hall h2 { color:#572f3d; font-size:inherit; text-transform:none; letter-spacing:.025em; }
+.cardboard .finale-pagination { display:none; }
+.cardboard .finale-viewport { overflow:hidden; }
+.cardboard .finale-players {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));
+  grid-auto-rows:auto; gap:clamp(5px,.9vh,12px) clamp(7px,1vw,16px);
+}
+.cardboard .finale-card {
+  grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto;
+  gap:.15em .6em; padding:.42em .55em; background:#fff0d6; border:1px solid #b4856e;
+  border-radius:2px; box-shadow:none;
+  color:#482b37; font-size:clamp(14px,min(1.4vw,2.5vh),23px);
+}
+.cardboard .finale-avatar { display:none; }
+.cardboard .finale-player-name { font-family:Georgia,serif; white-space:normal; overflow-wrap:anywhere; }
+.cardboard .finale-award {
+  color:#743d4a; background:none; border:0; padding:0;
+  font:600 clamp(10px,.72em,16px)/1.2 "Segoe UI",sans-serif;
+}
+.cardboard .finale-summary { grid-column:1 / -1; color:#674350; white-space:normal; }
+.cardboard .finale-empty { color:#674350; padding-block:.65em; }
+@media (max-height:620px) {
+  .cardboard .finale { padding-top:2vh; gap:2vh; }
+  .cardboard .finale-winner h1 { font-size:clamp(20px,min(4.8vw,8vh),50px); }
 }
