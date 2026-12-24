@@ -17,7 +17,7 @@
     <div class="topbar-left">
       <div class="logo-box">
         <span class="logo-tag">ROYAL</span>
-        <span class="logo-title">АУКЦИОН НА ВЫБЫВАНИЕ</span>
+        <span id="room-heading" class="logo-title">АУКЦИОН НА ВЫБЫВАНИЕ</span>
       </div>
       <span id="phase-badge" class="badge badge-phase">ОЖИДАНИЕ ВХОДА</span>
     </div>
@@ -102,12 +102,10 @@
   <!-- Экран входа -->
   <main id="screen-join" class="join-wrapper">
     <div class="card join-card">
-      <div class="card-header-strip">ВХОД В КОМНАТУ</div>
-      <h2>Представьтесь для участия</h2>
-      <p class="muted-text">
-        Первый вошедший участник автоматически получает права Ведущего (Хоста).
-        При перезагрузке страницы ваши очки и варианты сохраняются.
-      </p>
+      <div class="join-brand"><img src="/icon.webp" alt="" width="42" height="42" />HomeAuction</div>
+      <h2 id="join-heading" dir="auto">Создать аукцион</h2>
+      <p class="muted-text" id="join-status" aria-live="polite"></p>
+      <p class="join-rules" id="join-rules" hidden></p>
       <form id="form-join" class="join-form">
         <input
           type="text"
@@ -118,8 +116,9 @@
           required
           autocomplete="off"
         />
-        <label class="spectator-join-option"><input type="checkbox" id="input-spectator" /> Войти как зритель (только наблюдение, без ставок)</label>
         <section id="join-preset-group" class="join-preset-group" aria-labelledby="join-preset-title">
+          <label for="initial-title">Название аукциона (необязательно)</label>
+          <input type="text" id="initial-title" class="input-text" maxlength="120" placeholder="Что смотрим сегодня?" />
           <div class="join-save-controls">
             <button type="button" id="join-load-save-btn" class="btn btn-outline">📂 Загрузить из сохранения (.md)</button>
             <input type="file" id="join-save-file" accept=".md,.txt,text/plain" hidden />
@@ -145,7 +144,8 @@
             <button type="button" id="random-preset-settings" class="btn btn-outline btn-sm" aria-label="Настроить режимы для случайного выбора" title="Настроить режимы для случайного выбора" disabled>⚙</button>
           </div>
         </section>
-        <button type="submit" class="btn btn-primary btn-lg">ВОЙТИ В АУКЦИОН</button>
+        <button type="submit" id="join-player" class="btn btn-primary btn-lg">Присоединиться</button>
+        <button type="submit" id="join-spectator" class="btn btn-outline">Войти зрителем</button>
       </form>
     </div>
   </main>
@@ -284,6 +284,11 @@
           </button>
           <div id="settings-content" class="settings-collapse">
             <div class="settings-collapse-inner host-settings-fields">
+              <form id="room-title-form" class="form-group">
+                <label for="room-title-input">Название аукциона</label>
+                <input type="text" id="room-title-input" class="input-text" maxlength="120" placeholder="HomeAuction" />
+                <button class="btn btn-outline btn-sm" type="submit">Применить название</button>
+              </form>
               <form id="host-settings-form" class="host-settings-fields">
                 <div class="form-group">
                   <label for="set-max-points">Очков каждому игроку:</label>
@@ -390,36 +395,18 @@
         </div>
         <!-- Панель личного баланса и кнопки ГОТОВ -->
         <div class="card pool-dashboard">
-          <div class="balance-boxes">
-            <div class="stat-box">
-              <span class="stat-label">МОЙ ОСТАТОК ОЧКОВ</span>
-              <div class="stat-value">
-                <span id="my-remaining-points">50</span>
-                <small>/ <span id="my-max-points">50</span></small>
-              </div>
+          <div class="budget-summary">
+            <div class="budget-heading">
+              <strong id="budget-total"></strong>
+              <span>Мои лоты <b id="budget-slots"></b></span>
             </div>
-
-            <div class="stat-box allocation-rule-box">
-              <span id="pool-flexible-label" class="stat-label">СВОБОДНЫЕ БАЛЛЫ</span>
-              <div class="stat-value"><span id="pool-flexible-points">50</span> <small>очк.</small></div>
-              <span id="pool-flexible-note" class="allocation-rule-note">Все очки доступны свободно</span>
+            <div class="budget-track" id="budget-track"><span></span></div>
+            <div id="budget-breakdown" hidden>
+              <div class="budget-row">Свободные <div class="budget-track"><span></span></div><b id="budget-free"></b></div>
+              <div class="budget-row"><span id="budget-reserve-label"></span><div class="budget-track"><span></span></div><b id="budget-reserve"></b></div>
             </div>
-
-            <div class="stat-box allocation-rule-box">
-              <span class="stat-label">ТОЛЬКО НА ЧУЖИЕ ВАРИАНТЫ</span>
-              <div class="stat-value"><span id="pool-foreign-points">—</span><small id="pool-foreign-unit"></small></div>
-              <span id="pool-foreign-note" class="allocation-rule-note">Ограничения отключены</span>
-            </div>
-
-            <div class="stat-box">
-              <span class="stat-label">ДОБАВЛЕНО МНОЙ ЛОТОВ</span>
-              <div class="stat-value">
-                <span id="my-items-count">0</span>
-                <small>/ <span id="my-max-items">5</span></small>
-              </div>
-            </div>
+            <div id="budget-split" class="muted-text small-text" hidden></div>
           </div>
-
           <div class="pool-actions">
             <button type="button" id="btn-distribute-even" class="btn btn-outline">
               Раскидать поровну
@@ -473,6 +460,7 @@
                 <button type="button" class="pool-item-filter is-active" data-pool-filter="all" aria-pressed="true">Все</button>
                 <button type="button" class="pool-item-filter" data-pool-filter="own" aria-pressed="false">Мои</button>
                 <button type="button" class="pool-item-filter" data-pool-filter="others" aria-pressed="false">Чужие</button>
+                <button type="button" class="pool-item-filter" data-pool-filter="bids" aria-pressed="false">Ставки</button>
               </div>
             </div>
           </div>

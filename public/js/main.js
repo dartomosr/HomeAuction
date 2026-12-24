@@ -20,7 +20,6 @@ if (window.matchMedia('(max-width: 768px)').matches) {
 
 if (store.myName) dom.inputName.value = store.myName;
 initializeMobileBottomSheets();
-dom.inputSpectator.checked = store.isSpectator;
 updateJoinPresetVisibility();
 initSocketClient();
 
@@ -41,7 +40,7 @@ dom.formJoin.addEventListener('submit', (e) => {
   const clean = dom.inputName.value.trim();
   if (!clean) return;
   store.myName = clean;
-  store.isSpectator = dom.inputSpectator.checked;
+  store.isSpectator = e.submitter === dom.joinSpectator;
   writeSetting('auction_name', store.myName);
   writeSetting('auction_spectator', store.isSpectator ? 'on' : 'off');
   const joinData = {
@@ -51,7 +50,10 @@ dom.formJoin.addEventListener('submit', (e) => {
     preset: store.selectedPreset
   };
   const initialItems = getInitialItems();
-  if (initialItems) joinData.initialItems = initialItems;
+  if (!store.isSpectator && !dom.joinPresetGroup.classList.contains('hidden')) {
+    if (initialItems) joinData.initialItems = initialItems;
+    if (dom.initialTitle.value !== dom.initialTitle.defaultValue) joinData.roomTitle = dom.initialTitle.value;
+  }
   socket.emit('join', joinData);
 });
 
@@ -179,7 +181,7 @@ dom.experimentalPresetToggle.addEventListener('click', () => {
 
 function canConfigureStartMode() {
   const state = store.appState;
-  return !store.isSpectator && !state?.hasPlayers && !state?.hasHost && !dom.joinPresetGroup.classList.contains('hidden');
+  return !state?.hasHost && !dom.joinPresetGroup.classList.contains('hidden');
 }
 
 function closeRandomSettings() {
@@ -395,7 +397,13 @@ document.addEventListener('auction:state-update', () => {
   if (!dom.randomPresetScreen.classList.contains('hidden') && !canConfigureStartMode()) randomModeFlow.exit();
 });
 
-dom.inputSpectator.addEventListener('change', () => updateJoinPresetVisibility());
+dom.roomTitleForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (!socket.connected || !store.appState?.me?.isHost) return;
+  dom.roomTitleInput.value = dom.roomTitleInput.value.trim().replace(/\s+/g, ' ');
+  socket.emit('room_title', dom.roomTitleInput.value);
+  dom.roomTitleInput.blur();
+});
 
 dom.poolItemFilters.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target.closest('[data-pool-filter]') : null;

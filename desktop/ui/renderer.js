@@ -18,7 +18,6 @@ let selectedTab = 'management';
 let fullscreen = false;
 let immersiveDelayTimer = null;
 let windowedImmersive = false;
-let stageTitle = '';
 const stageFrame = document.getElementById('stage-frame');
 const topbar = document.querySelector('.topbar');
 const showOption = document.getElementById('cardboard-show');
@@ -169,14 +168,9 @@ stageFrame.addEventListener('load', () => {
   publishStageAddress();
   publishStageVisibility();
   publishStageWindowControls();
-  postToStage({ type: 'homeauction:stage-title', title: stageTitle });
+  postToStage({ type: 'homeauction:stage-editor', key: latestState?.stageKey });
 });
 navigator.windowControlsOverlay?.addEventListener('geometrychange', publishStageWindowControls);
-window.addEventListener('message', event => {
-  if (event.source !== stageFrame.contentWindow || !stageFrame.getAttribute('src')) return;
-  if (event.origin !== new URL(stageFrame.src).origin || event.data?.type !== 'homeauction:stage-title') return;
-  if (typeof event.data.title === 'string') stageTitle = event.data.title.trim().slice(0, 120);
-});
 document.addEventListener('visibilitychange', publishStageVisibility);
 document.getElementById('fullscreen-button').addEventListener('click', () => runAction(() => window.homeAuction.toggleFullscreen()));
 immersiveExit.addEventListener('click', () => {

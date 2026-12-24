@@ -77,6 +77,8 @@ socket.on('kicked', ({ reason }) => {
 });
 
 socket.on('auction_hard_reset', () => {
+  dom.initialTitle.value = '';
+  dom.roomTitleInput.value = '';
   updatePoolTimer(null);
   dom.setPoolTimerDuration.value = dom.setPoolTimerDuration.defaultValue;
   resetClientVisualState();

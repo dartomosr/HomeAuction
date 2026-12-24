@@ -527,8 +527,6 @@ html[data-theme="terminal"] .wheel-legend-swatch { border-color: var(--accent-pr
 .fx-master-row input { width:20px; height:20px; flex-basis:20px; }
 
 .allocation-rules-boxes { width: 100%; flex-wrap: nowrap; }
-.allocation-rule-box { flex: 1 1 170px; min-width: 0; }
-.allocation-rule-box .stat-value { line-height: 1.3; }
 .allocation-rule-note { display: block; font-size: .77rem; color: var(--text-muted); line-height: 1.45; margin-top: 4px; }
 
 .reveal-side { min-width: 0; }

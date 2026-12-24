@@ -25,6 +25,7 @@ const localAppDirectory = path.join(
   'bin'
 );
 const state = {
+  stageKey: require('node:crypto').randomBytes(32).toString('hex'),
   server: 'Запускается',
   serverAddress: '',
   wifiAddress: '',
@@ -288,7 +289,8 @@ async function ensureServerStarted() {
     env: {
       ...process.env,
       PORT: String(port),
-      HOMEAUCTION_MANAGED: '1'
+      HOMEAUCTION_MANAGED: '1',
+      HOMEAUCTION_STAGE_KEY: state.stageKey
     },
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe']

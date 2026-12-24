@@ -2,6 +2,7 @@ const { DEFAULT_SETTINGS, PRESET_GROUPS, PRESET_CATALOG } = require('./config');
 const { generateId } = require('./config');
 
 const state = {
+  roomTitle: '',
   phase: 'POOL', // 'POOL' (добавление и тайные ставки) | 'REVEAL' (колесо) | 'FINISHED' (финал)
   roundId: generateId(),
   revealReason: null,
@@ -232,6 +233,7 @@ function buildStageState() {
     phase: state.phase,
     roundId: state.roundId,
     roomName: 'HomeAuction',
+    roomTitle: state.roomTitle,
     poolTimer: poolTimer ? { ...poolTimer, runId: state.poolTimer.runId } : null,
     ...(revealed ? { revealReason: state.revealReason } : { bankCapacity: players.length * state.settings.maxPoints }),
     ...(revealed ? { wheel: {
@@ -461,6 +463,7 @@ function buildClientState(forToken) {
   return {
     phase: state.phase,
     settings: state.settings,
+    roomTitle: state.roomTitle,
     poolTimer: me ? buildPoolTimerState() : null,
     ...reserveAllocation,
     effectiveFreeSpent: myFreeSpent,

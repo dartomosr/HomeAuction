@@ -93,7 +93,7 @@ describe('smoke checks', () => {
 
     assert.deepEqual(duplicateIds, [], `Duplicate HTML IDs: ${[...new Set(duplicateIds)].join(', ')}`);
     assert.deepEqual(missingIds, [], `DOM IDs missing from index.html: ${missingIds.join(', ')}`);
-    for (const id of ['settings-primary-options', 'settings-additional', 'settings-additional-content', 'ro-distribution-mode', 'pool-flexible-label']) {
+    for (const id of ['settings-primary-options', 'settings-additional', 'settings-additional-content', 'ro-distribution-mode', 'budget-total', 'budget-breakdown', 'budget-reserve', 'budget-split', 'join-spectator', 'room-title-input']) {
       assert.ok(ids.includes(id), `Missing dynamic settings group: #${id}`);
     }
     assert.ok(ids.includes('set-distribution-mode'), 'Missing distribution mode setting');
@@ -124,7 +124,8 @@ describe('smoke checks', () => {
       assert.doesNotMatch(html + script, /\p{Extended_Pictographic}|\uFE0F/u);
     }
     const stage = await fs.readFile(path.join(PUBLIC_DIR, 'js', 'stage.js'), 'utf8');
-    assert.doesNotMatch(stage, /socket\.emit\s*\(/, 'Stage sends no participation events');
+    assert.deepEqual([...stage.matchAll(/socket\.emit\s*\(\s*([^,)]*)/g)].map(match => match[1]),
+      ["'stage_title'"], 'Only the launcher title editor can send a stage command');
   });
 
   test('groups active room rules above inactive additions', async () => {

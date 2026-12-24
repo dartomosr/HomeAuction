@@ -596,6 +596,7 @@ function updateActivity() {
   if (!active() && revealing) { cancelReveal(); render(); wheel.draw(); }
 }
 
+let stageEditorKey;
 const defaultPoolTitle = byId('pool-title-default');
 const customPoolTitle = byId('pool-title-custom');
 const poolTitle = byId('pool-title');
@@ -629,10 +630,9 @@ editPoolTitle.addEventListener('click', () => {
 // The stage iframe's sandbox disables form submission.
 function applyPoolTitle() {
   const title = poolTitleInput.value.trim();
-  renderPoolTitle(title);
+  if (!socket.connected) return;
+  socket.emit('stage_title', { key: stageEditorKey, title });
   finishPoolTitleEdit();
-  // The file:// launcher has an opaque origin. It checks the iframe and origin on receipt.
-  window.parent.postMessage({ type: 'homeauction:stage-title', title }, '*');
 }
 
 byId('pool-title-apply').addEventListener('click', applyPoolTitle);
@@ -660,12 +660,12 @@ window.addEventListener('message', event => {
     const clearance = event.data.bottom > 0 ? event.data.bottom + 8 : 0;
     document.body.style.setProperty('--window-controls-clearance', `${clearance}px`);
   }
-  if (event.data?.type === 'homeauction:stage-title' && typeof event.data.title === 'string') {
+  if (event.data?.type === 'homeauction:stage-editor' && event.data.key) {
     if (!editPoolTitle.isConnected) {
       editPoolTitle.append(defaultPoolTitle, customPoolTitle);
       poolTitle.append(editPoolTitle);
     }
-    renderPoolTitle(event.data.title);
+    stageEditorKey = event.data.key;
   }
 });
 document.addEventListener('visibilitychange', updateActivity);
@@ -695,6 +695,7 @@ socket.on('state_update', state => {
   for (const player of state.players) {
     if (!player.online) player.offlineSince = Date.now() - (player.offlineMs || 0);
   }
+  renderPoolTitle(state.roomTitle || '');
   updatePoolTimer(state.poolTimer);
   const previousLiveState = baseline?.roundId === state.roundId ? baseline : null;
   const changes = stageChanges(previousLiveState, state);

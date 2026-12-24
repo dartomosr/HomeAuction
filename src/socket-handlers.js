@@ -18,7 +18,37 @@ const {
 } = require('./state');
 const { pickPredeterminedWinner, pickEliminatedItem } = require('./wheel-math');
 
-function registerSocketHandlers(io) {
+function registerSocketHandlers(io, stageKey = process.env.HOMEAUCTION_STAGE_KEY) {
+  const lobby = new Set();
+  let lastLobbySnapshot;
+  function lobbySnapshot() {
+    const { phase, roomTitle, players, settings, hostToken } = state;
+    const playerCount = [...players.values()].filter(p => !p.isSpectator).length;
+    return {
+      phase, roomTitle, settings, playerCount, hasHost: Boolean(hostToken),
+      hasPlayers: players.size > 0, presetGroups: PRESET_GROUPS, presetCatalog: PRESET_CATALOG, me: null
+    };
+  }
+
+  function publishLobby() {
+    if (!lobby.size) {
+      lastLobbySnapshot = null;
+      return;
+    }
+    const snapshot = lobbySnapshot();
+    const signature = JSON.stringify([snapshot.phase, snapshot.roomTitle, snapshot.settings, snapshot.hasHost,
+      snapshot.hasPlayers, snapshot.playerCount]);
+    if (signature === lastLobbySnapshot) return;
+    lastLobbySnapshot = signature;
+    for (const waiting of lobby) waiting.emit('state_update', snapshot);
+  }
+
+  function renameRoom(title) {
+    if (typeof title !== 'string') return;
+    state.roomTitle = title.replace(/\s+/g, ' ').trim().slice(0, 120);
+    broadcastState();
+  }
+
   let pendingPoolTimer = null;
   let pendingSpinTimer = null;
   let spinGeneration = 0;
@@ -27,6 +57,7 @@ function registerSocketHandlers(io) {
   let wheelPresentation = { active: false, nextSpinAt: 0 };
 
   function broadcastState(stageEventType) {
+    publishLobby();
     if (state.phase !== 'REVEAL' || !state.players.get(state.hostToken)?.online) {
       wheelPresentation = { active: false, nextSpinAt: 0 };
       for (const screen of stageScreens) screen.emit('wheel_presentation', { ...wheelPresentation, serverNow: Date.now() });
@@ -145,6 +176,11 @@ function registerSocketHandlers(io) {
     // Системные экраны не получают обработчиков участия и не регистрируются игроками.
     if (['stage', 'spectator-screen'].includes(socket.handshake?.auth?.role)) {
       stageScreens.add(socket);
+      if (socket.handshake.auth.role === 'stage' && stageKey) {
+        socket.on('stage_title', payload => {
+          if (payload?.key === stageKey) renameRoom(payload.title);
+        });
+      }
       socket.emit('state_update', buildStageState());
       socket.emit('wheel_presentation', { ...wheelPresentation, serverNow: Date.now() });
       socket.on('disconnect', () => stageScreens.delete(socket));
@@ -201,7 +237,13 @@ function registerSocketHandlers(io) {
       wheelPresentation = { active, nextSpinAt: active && waitMs > 0 ? Date.now() + waitMs : 0 };
       for (const screen of stageScreens) screen.emit('wheel_presentation', { ...wheelPresentation, serverNow: Date.now() });
     });
-    socket.emit('state_update', buildClientState(null));
+    lobby.add(socket);
+    socket.emit('state_update', lobbySnapshot());
+
+    socket.on('room_title', title => {
+      const host = state.players.get(currentToken);
+      if (host?.isHost && host.socketId === socket.id) renameRoom(title);
+    });
 
     socket.on('join', (joinData = {}) => {
       if (replaced) return;
@@ -217,10 +259,11 @@ function registerSocketHandlers(io) {
       const shouldApplyPreset = !state.hostToken && !spectatorChoice &&
         state.phase === 'POOL' && !hasActiveBids;
       const playerToken = (token && state.players.has(token)) ? token : (token || generateId());
-      const canLoadInitialItems = state.players.size === 0 &&
+      const canLoadInitialItems = [...state.players.values()].every(p => p.isSpectator) &&
         !state.players.has(playerToken) && !state.hostToken &&
         state.items.length === 0 && !spectatorChoice;
       if (currentToken && playerToken !== currentToken) return;
+      lobby.delete(socket);
       currentToken = playerToken;
 
       let player = state.players.get(playerToken);
@@ -273,6 +316,9 @@ function registerSocketHandlers(io) {
         state.poolTimer = null;
       }
 
+      if (shouldApplyPreset && state.hostToken === playerToken && typeof joinData.roomTitle === 'string') {
+        state.roomTitle = joinData.roomTitle.replace(/\s+/g, ' ').trim().slice(0, 120);
+      }
       if (shouldApplyPreset && state.hostToken === playerToken &&
           Object.prototype.hasOwnProperty.call(ROOM_PRESETS, preset)) {
         state.settings = structuredClone(ROOM_PRESETS[preset]);
@@ -332,6 +378,7 @@ function registerSocketHandlers(io) {
       if (targetPlayer.socketId) {
         const targetSocket = io.sockets.sockets.get(targetPlayer.socketId);
         targetSocket?.data.clearSession?.();
+        if (targetSocket) lobby.add(targetSocket);
         io.to(targetPlayer.socketId).emit('kicked', {
           reason: 'Ведущий удалил вас из комнаты.'
         });
@@ -832,14 +879,17 @@ function registerSocketHandlers(io) {
       state.roundId = generateId();
       state.revealReason = null;
       state.settings = { ...DEFAULT_SETTINGS };
+      state.roomTitle = '';
       state.hostToken = null;
       state.players.clear();
       state.items = [];
       state.wheel = { predeterminedWinnerId: null, isSpinning: false, history: [], winner: null, awards: null };
       for (const sock of io.sockets.sockets.values()) sock.data.clearSession?.();
+      lastLobbySnapshot = null;
       io.emit('auction_hard_reset');
       for (const sock of io.sockets.sockets.values()) {
-        sock.emit('state_update', stageScreens.has(sock) ? buildStageState() : buildClientState(null));
+        if (!stageScreens.has(sock)) lobby.add(sock);
+        sock.emit('state_update', stageScreens.has(sock) ? buildStageState() : lobbySnapshot());
       }
     });
 
@@ -883,6 +933,7 @@ function registerSocketHandlers(io) {
     });
 
     socket.on('disconnect', () => {
+      lobby.delete(socket);
       if (currentToken && state.players.has(currentToken)) {
         const player = state.players.get(currentToken);
         if (player.socketId !== socket.id) return;

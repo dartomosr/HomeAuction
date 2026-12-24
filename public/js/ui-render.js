@@ -1,4 +1,6 @@
 import { updateOfflineTimes } from './offline-time.js';
+import { budgetSummary, filterPool } from './pool-view.js';
+import { bindBidHold, holdingBid } from './bid-hold.js';
 import { maxBid } from './bid-limits.js';
 import { store, writeSetting } from './store.js';
 import { dom } from './dom.js';
@@ -33,10 +35,37 @@ function updatePointsSplitPreview() {
 }
 
 function updateJoinPresetVisibility(state = store.appState) {
-  const roomHasPlayers = Boolean(state?.hasPlayers || state?.hasHost);
-  const isHidden = roomHasPlayers || dom.inputSpectator.checked;
-  dom.joinPresetGroup.classList.toggle('hidden', isHidden);
-  if (isHidden) document.dispatchEvent(new Event('auction:initial-save-unavailable'));
+  const title = state?.roomTitle || '';
+  dom.roomHeading.textContent = title || 'АУКЦИОН НА ВЫБЫВАНИЕ';
+  dom.roomHeading.title = title;
+  if (state?.me) {
+    if (state.me.isHost && dom.roomTitleInput.defaultValue !== title) {
+      dom.roomTitleInput.defaultValue = title;
+      dom.roomTitleInput.value = title;
+    }
+    return;
+  }
+  const creating = !state?.hasHost && (!state || state.phase === 'POOL');
+  dom.joinPresetGroup.classList.toggle('hidden', !creating);
+  dom.joinHeading.textContent = title || (creating ? 'Создать аукцион' : 'Войти в комнату');
+  dom.joinPlayer.textContent = creating ? 'Создать и войти' : 'Присоединиться';
+  dom.joinRules.hidden = creating;
+  if (dom.initialTitle.defaultValue !== title) {
+    dom.initialTitle.value = title;
+    dom.initialTitle.defaultValue = title;
+  }
+  if (creating) {
+    dom.joinStatus.textContent = 'Первый игрок становится ведущим. Выберите правила и укажите своё имя.';
+    return;
+  }
+  document.dispatchEvent(new Event('auction:initial-save-unavailable'));
+  const phase = { POOL: 'Приём ставок', REVEAL: 'Колесо выбывания', FINISHED: 'Аукцион завершён' };
+  const count = state.playerCount ?? state.players.filter(player => !player.isSpectator).length;
+  dom.joinStatus.textContent = phase[state.phase] + ' · Игроков в комнате: ' + count;
+  const rules = state.settings;
+  const preset = state.presetCatalog.find(option => Object.entries(option.settings)
+    .every(([key, value]) => rules[key] === value));
+  dom.joinRules.textContent = [preset?.name || 'Свои правила', rules.maxPoints + ' очк.', 'Лимит лотов: ' + rules.maxItems].join(' · ');
 }
 
 function renderSettingsRuleGroups(settings) {
@@ -335,53 +364,33 @@ function renderMainArea(state) {
   }
 }
 
-function renderMobileDock(state, override = null) {
-  const maxPoints = Number(state.settings.maxPoints) || 0;
-  const mode = state.settings.foreignReserveMode;
-  const totalReserve = state.settings.restrictOwnPoints && mode === 'total'
-    ? Math.max(0, Number(state.settings.foreignOnlyPoints) || 0)
-    : 0;
-  const hasReserve = mode === 'per_opponent' || totalReserve > 0;
-  const equalSplit = state.settings.distributionMode === 'equal_split';
-  const ownItems = state.items.filter(item => item.isOwn && !item.isFreeSlot && !item.isSystem);
-  const perItemBudget = ownItems.length
-    ? Number(ownItems[0].myPoints) || 0
-    : Math.round((maxPoints || 0) * 10) / 10;
-  let ownSpent = 0;
-  let foreignSpent = 0;
-  const spentByAuthor = new Map();
+function setBudgetTrack(track, value, total) {
+  track.firstElementChild.style.width = (total ? Math.min(100, 100 * value / total) : 0) + '%';
+}
 
-  for (const item of state.items) {
-    const points = override?.itemId === item.id ? override.points : Number(item.myPoints) || 0;
-    if (item.isOwn) {
-      ownSpent += points;
-    } else {
-      foreignSpent += points;
-      const author = item.authorKey || item.id;
-      spentByAuthor.set(author, (spentByAuthor.get(author) || 0) + points);
-    }
+function renderBudget(state, override = null) {
+  const { maxPoints, mode, reserved, remaining, freeRemaining, foreignRemaining,
+    equalSplit, perItemBudget, showReserve } = budgetSummary(state, override);
+  dom.budgetTotal.textContent = equalSplit
+    ? perItemBudget.toLocaleString('ru-RU') + ' очк. на вариант'
+    : 'Осталось ' + remaining + ' из ' + maxPoints + ' очк.';
+  dom.budgetSlots.textContent = state.me.myItemsCount + ' / ' + state.settings.maxItems;
+  dom.budgetSplit.hidden = !equalSplit;
+  dom.budgetSplit.textContent = maxPoints + ' очк. делятся поровну между вашими обычными вариантами';
+  dom.budgetBreakdown.hidden = !showReserve;
+  dom.budgetTrack.hidden = equalSplit || showReserve;
+  setBudgetTrack(dom.budgetTrack, remaining, maxPoints);
+  if (showReserve) {
+    dom.budgetReserveLabel.textContent = mode === 'per_opponent' ? 'Соперникам' : 'Только чужим';
+    dom.budgetFree.textContent = freeRemaining + ' / ' + (maxPoints - reserved);
+    dom.budgetReserve.textContent = foreignRemaining + ' / ' + reserved;
+    setBudgetTrack(dom.budgetFree.previousElementSibling, freeRemaining, maxPoints - reserved);
+    setBudgetTrack(dom.budgetReserve.previousElementSibling, foreignRemaining, reserved);
   }
-
-  const remaining = Math.max(0, maxPoints - ownSpent - foreignSpent);
-  let freeRemaining = remaining;
-  let foreignRemaining = 0;
-  if (mode === 'per_opponent') {
-    const quota = Math.max(0, Number(state.quotaPerOpponent) || 0);
-    const reserveUsed = [...spentByAuthor.values()].reduce((sum, spent) => sum + Math.min(quota, spent), 0);
-    const freeSpent = ownSpent + [...spentByAuthor.values()].reduce((sum, spent) => sum + Math.max(0, spent - quota), 0);
-    freeRemaining = Math.max(0, (Number(state.effectiveFreePoints) || 0) - freeSpent);
-    foreignRemaining = Math.max(0, (Number(state.opponentsCount) || 0) * quota - reserveUsed);
-  } else if (totalReserve > 0) {
-    const freeBudget = Math.max(0, maxPoints - totalReserve);
-    freeRemaining = Math.max(0, freeBudget - ownSpent - Math.max(0, foreignSpent - totalReserve));
-    foreignRemaining = Math.max(0, totalReserve - foreignSpent);
-  }
-
-  dom.myRemainingPointsEl.textContent = remaining;
-  dom.mobileFreeLabel.textContent = equalSplit ? 'На вариант:' : hasReserve ? 'Свободно:' : 'Осталось:';
-  dom.mobileFreePoints.textContent = equalSplit ? perItemBudget : hasReserve ? freeRemaining : remaining;
+  dom.mobileFreeLabel.textContent = equalSplit ? 'На вариант:' : showReserve ? 'Свободно:' : 'Осталось:';
+  dom.mobileFreePoints.textContent = equalSplit ? perItemBudget : showReserve ? freeRemaining : remaining;
   dom.mobileForeignPoints.textContent = foreignRemaining;
-  dom.mobileForeignLine.classList.toggle('hidden', equalSplit || !hasReserve);
+  dom.mobileForeignLine.classList.toggle('hidden', equalSplit || !showReserve);
 }
 
 function renderPoolView(state) {
@@ -390,41 +399,8 @@ function renderPoolView(state) {
   dom.mobilePoolDock.classList.toggle('hidden', isSpectator);
   dom.addItemCard.classList.toggle('hidden', isSpectator);
 
-  dom.myRemainingPointsEl.textContent = state.me.remainingPoints;
-  renderMobileDock(state);
-  dom.myMaxPointsEl.textContent = state.settings.maxPoints;
-  dom.myItemsCountEl.textContent = state.me.myItemsCount;
-  dom.myMaxItemsEl.textContent = state.settings.maxItems;
-  const equalSplit = state.settings.distributionMode === 'equal_split';
-  const reserve = state.settings.restrictOwnPoints && state.settings.foreignReserveMode !== 'per_opponent' ? state.settings.foreignOnlyPoints : 0;
-  if (state.settings.foreignReserveMode === 'per_opponent') {
-    dom.poolFlexiblePoints.textContent = `${state.effectiveFreeSpent} / ${state.effectiveFreePoints}`;
-    dom.poolFlexibleNote.textContent = 'Свободные очки';
-    dom.poolForeignPoints.textContent = state.quotaPerOpponent;
-    dom.poolForeignUnit.textContent = ' очк.';
-    dom.poolForeignNote.textContent = 'Квота на каждого соперника';
-  } else {
-  dom.poolFlexiblePoints.textContent = state.settings.maxPoints - reserve;
-  dom.poolFlexibleNote.textContent = reserve
-    ? 'Максимум, доступный для собственных лотов'
-    : 'Все очки доступны для любых ставок';
-  dom.poolForeignPoints.textContent = reserve ? reserve : '—';
-  dom.poolForeignUnit.textContent = reserve ? ' очк.' : '';
-  dom.poolForeignNote.textContent = reserve
-    ? 'Резерв: можно тратить только на чужие лоты'
-    : 'Ограничения отключены';
-  }
-  dom.poolFlexibleLabel.textContent = equalSplit ? 'БАЛЛЫ НА ВАРИАНТ' : 'СВОБОДНЫЕ БАЛЛЫ';
-  if (equalSplit) {
-    const ownItems = state.items.filter(item => item.isOwn && !item.isFreeSlot && !item.isSystem);
-    const perItemBudget = ownItems.length
-      ? Number(ownItems[0].myPoints) || 0
-      : Math.round((Number(state.settings.maxPoints) || 0) * 10) / 10;
-    dom.poolFlexiblePoints.textContent = Number(perItemBudget.toFixed(1)).toLocaleString('ru-RU');
-    dom.poolFlexibleNote.textContent = 'Очки делятся равно на все свои варианты';
-  }
-  dom.poolForeignPoints.closest('.stat-box').classList.toggle('hidden', equalSplit);
-
+  if (holdingBid(state)) return;
+  renderBudget(state);
   const isLocked = state.me.ready;
   const canUseFreeSlot = Boolean(state.me.isHost || state.settings.allowFreeItemsForAll);
   const limitReached = state.me.myItemsCount >= state.settings.maxItems;
@@ -441,9 +417,14 @@ function renderPoolView(state) {
   dom.btnReadyMobile.textContent = isLocked ? '✓ ГОТОВЫ' : 'Я ГОТОВ';
   dom.btnReadyMobile.classList.toggle('is-ready', isLocked);
 
+  const { filter, counts, visibleItems } = filterPool(state.items, store.poolFilter, isSpectator);
   dom.poolItemCount.textContent = state.items.length;
   dom.poolItemFilters.querySelectorAll('[data-pool-filter]').forEach((button) => {
-    const isActive = button.dataset.poolFilter === store.poolFilter;
+    const key = button.dataset.poolFilter;
+    button.hidden = isSpectator && key === 'bids';
+    button.dataset.label ??= button.textContent;
+    button.textContent = button.dataset.label + ' ' + counts[key];
+    const isActive = key === filter;
     button.classList.toggle('is-active', isActive);
     button.setAttribute('aria-pressed', String(isActive));
   });
@@ -454,11 +435,6 @@ function renderPoolView(state) {
     });
   }
   dom.poolItemsList.innerHTML = '';
-  let visibleItems = state.items.filter((item) => {
-    if (store.poolFilter === 'own') return item.isOwn;
-    if (store.poolFilter === 'others') return !item.isOwn;
-    return true;
-  });
   const sortByReaction = (items) => state.settings.allowReactions
     ? items.map((item, index) => ({ item, index }))
       .sort((a, b) => (b.item.reactionScore - a.item.reactionScore) ||
@@ -492,18 +468,19 @@ function renderPoolView(state) {
   } else {
     renderGroups = [{ items: sortByReaction(visibleItems) }];
   }
-  if (!grouped && visibleItems.length === 0) {
+  if (filter === 'bids') renderGroups = renderGroups.filter(group => group.items.length > 0);
+  if ((!grouped || filter === 'bids') && visibleItems.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'muted-text';
     empty.textContent = state.items.length === 0
       ? (isSpectator
         ? 'В пуле пока нет вариантов.'
         : 'Пока никто не добавил ни одного варианта. Будьте первым!')
-      : (store.poolFilter === 'own'
+      : (filter === 'own'
         ? 'У вас пока нет своих вариантов.'
-        : store.poolFilter === 'others'
+        : filter === 'others'
           ? 'Чужих вариантов пока нет.'
-          : 'В пуле пока нет вариантов.');
+          : 'Вы ещё не сделали ставок.');
     dom.poolItemsList.appendChild(empty);
     return;
   }
@@ -553,6 +530,13 @@ function renderPoolView(state) {
     titleSpan.className = 'pool-item-title';
     titleSpan.textContent = item.title;
     left.appendChild(titleSpan);
+    if (item.isOwn) {
+      const own = document.createElement('span');
+      own.className = 'own-lot-label';
+      own.textContent = 'Мой вариант';
+      left.appendChild(own);
+    }
+    card.style.setProperty('--stake-tint', Math.min(16, 4 + 12 * item.myPoints / state.settings.maxPoints) + '%');
     const autoSplitOwnItem = state.settings.distributionMode === 'equal_split' && item.isOwn &&
       !item.isFreeSlot && !item.isSystem;
     if (autoSplitOwnItem) {
@@ -662,29 +646,43 @@ function renderPoolView(state) {
       b.className = `btn btn-sm pool-step-btn ${stepClass}${reset ? ' pool-reset-btn' : ''}`;
       b.textContent = label;
       b.disabled = isLocked;
-      b.addEventListener('click', () => {
-        triggerHaptic(reset || Math.abs(delta) >= 10 ? 'medium' : 'light');
-        initAudio();
-        playUiSliderSound();
+      const previewStep = () => {
         let points = reset ? 0 : Math.max(0, (Number(numInput.value) || 0) + delta);
-        if (!reset) points = Math.min(points, maxPossibleForThisItem);
-        if (!reset && points > 0 && points < minimumBid) {
-          points = delta < 0 ? 0 : minimumBid <= maxPossibleForThisItem ? minimumBid : 0;
+        points = Math.min(points, maxPossibleForThisItem);
+        if (points > 0 && points < minimumBid) {
+          points = delta > 0 && minimumBid <= maxPossibleForThisItem ? minimumBid : 0;
         }
         numInput.value = points;
         slider.value = points;
         updateSliderFill();
-        renderMobileDock(state, { itemId: item.id, points });
-        store.socket.emit('set_points', {
-          itemId: item.id,
-          points
-        });
+        renderBudget(state, { itemId: item.id, points });
+      };
+      const refresh = () => {
+        if (store.appState?.me && store.appState.phase === 'POOL') renderPoolView(store.appState);
+      };
+      const commit = () => {
+        const current = store.appState;
+        if (!store.socket.connected || !current?.me || current.phase !== 'POOL' || current.me.ready ||
+            current.roundId !== state.roundId) return refresh();
+        store.socket.emit('set_points', { itemId: item.id, points: Number(numInput.value) });
+      };
+      if (Math.abs(delta) === 1) {
+        b.setAttribute('aria-label', (delta > 0 ? 'Увеличить ставку на ' : 'Уменьшить ставку на ') + item.title);
+        bindBidHold(b, state, item, previewStep, commit, refresh);
+      }
+      b.addEventListener('click', () => {
+        triggerHaptic(reset || Math.abs(delta) >= 10 ? 'medium' : 'light');
+        initAudio();
+        playUiSliderSound();
+        previewStep();
+        commit();
       });
       return b;
     };
 
     const slider = document.createElement('input');
     slider.type = 'range';
+    slider.setAttribute('aria-label', 'Ставка на ' + item.title);
     slider.className = 'pts-slider';
     slider.min = 0;
     const reserveMode = !state.settings.restrictOwnPoints
@@ -713,7 +711,7 @@ function renderPoolView(state) {
       slider.value = clamped;
       updateSliderFill();
       numInput.value = clamped;
-      renderMobileDock(state, { itemId: item.id, points: clamped });
+      renderBudget(state, { itemId: item.id, points: clamped });
     });
     slider.addEventListener('change', () => {
       triggerHaptic('light');
@@ -722,6 +720,7 @@ function renderPoolView(state) {
 
     const numInput = document.createElement('input');
     numInput.type = 'number';
+    numInput.setAttribute('aria-label', 'Очки за ' + item.title);
     numInput.className = 'input-text pts-input';
     numInput.min = 0;
     numInput.max = maxPossibleForThisItem;
@@ -730,7 +729,7 @@ function renderPoolView(state) {
     numInput.addEventListener('input', () => {
       let preview = Math.max(0, Math.min(Number(numInput.value) || 0, maxPossibleForThisItem));
       if (preview > 0 && preview < minimumBid) preview = minimumBid <= maxPossibleForThisItem ? minimumBid : 0;
-      renderMobileDock(state, { itemId: item.id, points: preview });
+      renderBudget(state, { itemId: item.id, points: preview });
     });
     numInput.addEventListener('change', () => {
       triggerHaptic('light');
@@ -739,7 +738,7 @@ function renderPoolView(state) {
       numInput.value = points;
       slider.value = points;
       updateSliderFill();
-      renderMobileDock(state, { itemId: item.id, points });
+      renderBudget(state, { itemId: item.id, points });
       store.socket.emit('set_points', { itemId: item.id, points });
     });
 

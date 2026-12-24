@@ -148,7 +148,7 @@ function buildResultSummaryText(state) {
     : ['• Выбывших вариантов нет.'];
 
   return [
-    '🎡 ИТОГИ АУКЦИОНА НА ВЫБЫВАНИЕ',
+    state.roomTitle ? '🎡 Итоги аукциона «' + state.roomTitle + '»' : '🎡 ИТОГИ АУКЦИОНА НА ВЫБЫВАНИЕ',
     '',
     `🏆 Победитель: «${winnerTitle}» — ${winnerPoints} очк. (Автор: ${winnerAuthor})`,
     '',
@@ -332,7 +332,7 @@ function renderHistoryStats(state) {
   const summary = document.createElement('section');
   summary.className = 'history-stat-card';
   const summaryTitle = document.createElement('h3');
-  summaryTitle.textContent = 'Итоги аукциона';
+  summaryTitle.textContent = state.roomTitle ? 'Итоги аукциона «' + state.roomTitle + '»' : 'Итоги аукциона';
   const summaryValues = document.createElement('div');
   summaryValues.className = 'history-summary';
   for (const [label, value] of [

@@ -126,7 +126,7 @@ function getCurrentWheelSlices() {
 }
 
 function getAliveWheelSlices() {
-  if (!store.appState) return [];
+  if (!store.appState?.items) return [];
   const alive = store.appState.items.filter((i) => !i.eliminated);
   if (alive.length === 0) return [];
 

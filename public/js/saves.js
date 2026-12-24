@@ -291,6 +291,14 @@ socket.on('pool_import_result', result => {
 });
 
 const today = new Date();
-saveName.value = `auction-save-${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+const defaultName = `auction-save-${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+saveName.value = defaultName;
+let suggestedName = defaultName;
+document.addEventListener('auction:state-update', () => {
+  const title = store.appState?.roomTitle;
+  const next = title ? title + '-' + defaultName.slice(-10) : defaultName;
+  if (saveName.value === suggestedName) saveName.value = next;
+  suggestedName = next;
+});
 updateFolderName();
 updateSaveControls();

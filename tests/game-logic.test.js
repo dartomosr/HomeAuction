@@ -22,6 +22,7 @@ const {
 const { registerSocketHandlers } = require(path.join(ROOT, 'src', 'socket-handlers.js'));
 
 function resetState() {
+  state.roomTitle = '';
   state.players = new Map();
   state.hostToken = null;
   state.items = [];
@@ -36,7 +37,7 @@ function resetState() {
   };
 }
 
-function createSocketHarness() {
+function createSocketHarness(stageKey) {
   const connected = new Map();
   let connectionHandler;
   const io = {
@@ -57,7 +58,7 @@ function createSocketHarness() {
     }
   };
 
-  registerSocketHandlers(io);
+  registerSocketHandlers(io, stageKey);
 
   function connect(id, auth = {}) {
     const handlers = new Map();
@@ -479,6 +480,111 @@ describe('isolated backend unit checks', () => {
     assert.equal(pickPredeterminedWinner(candidates), 'high');
     t.mock.method(Math, 'random', () => 0.9);
     assert.equal(pickEliminatedItem(candidates), candidates[1]);
+  });
+});
+
+describe('room heading and player interface', () => {
+  beforeEach(resetState);
+  afterEach(resetState);
+
+  const latest = socket => socket.received.findLast(packet => packet.event === 'state_update').args[0];
+
+  test('lobby follows active players, title, settings and phase without sending bids', () => {
+    const { connect } = createSocketHarness();
+    const waiting = connect('waiting');
+    const host = connect('host');
+    join(connect('viewer'), 'v', 'Viewer', { isSpectator: true });
+    assert.equal(latest(waiting).playerCount, 0);
+    join(host, 'h', 'Host', { roomTitle: '  Film    night ', preset: 'diplomacy' });
+    assert.equal(latest(waiting).roomTitle, 'Film night');
+    assert.equal(latest(waiting).playerCount, 1);
+    assert.equal(latest(waiting).settings.foreignOnlyPoints, 25);
+    host.receive('add_item', { title: 'Movie' });
+    host.receive('set_points', { itemId: state.items[0].id, points: 15 });
+    host.receive('toggle_ready');
+    assert.equal(latest(waiting).phase, 'REVEAL');
+    assert.equal(latest(waiting).items, undefined);
+    assert.equal(latest(waiting).players, undefined);
+    assert.equal(latest(waiting).me, null);
+  });
+
+  test('only the host and authenticated desktop scene rename the shared session', () => {
+    const { connect } = createSocketHarness('launcher-key');
+    const host = connect('host'), guest = connect('guest');
+    const stage = connect('stage', { role: 'stage' });
+    stage.receive('stage_title', { key: 'launcher-key', title: 'Before join' });
+    join(host, 'h', 'Host');
+    join(guest, 'g', 'Guest', { roomTitle: 'Ignored' });
+    guest.receive('room_title', 'Ignored');
+    stage.receive('stage_title', { key: 'wrong', title: 'Ignored' });
+    assert.equal(latest(host).roomTitle, 'Before join');
+    host.receive('room_title', 'A'.repeat(150));
+    assert.equal(latest(stage).roomTitle.length, 120);
+    stage.receive('stage_title', { key: 'launcher-key', title: 'New title' });
+    assert.equal(latest(guest).roomTitle, 'New title');
+    assert.ok(!JSON.stringify(latest(guest)).includes('launcher-key'));
+    host.receive('reset_auction', { clearItems: false });
+    assert.equal(latest(stage).roomTitle, 'New title');
+    host.receive('hard_reset_auction');
+    assert.equal(latest(stage).roomTitle, '');
+    assert.equal(latest(host).roomTitle, '');
+  });
+
+  test('budget previews track available points for total and per-author reserves', async () => {
+    const { budgetSummary } = await import('../public/js/pool-view.js');
+    const items = [
+      { id: 1, isOwn: true, myPoints: 5 },
+      { id: 2, authorKey: 'a', myPoints: 10 },
+      { id: 3, authorKey: 'a', myPoints: 0 }
+    ];
+    const view = { items, settings: ROOM_PRESETS.diplomacy };
+    const total = budgetSummary(view);
+    assert.deepEqual([total.remaining, total.freeRemaining, total.foreignRemaining], [35, 20, 15]);
+    Object.assign(view, { settings: ROOM_PRESETS.investor, quotaPerOpponent: 30, effectiveFreePoints: 40, opponentsCount: 2 });
+    const quota = budgetSummary(view, { itemId: 3, points: 25 });
+    assert.deepEqual([quota.remaining, quota.freeRemaining, quota.foreignRemaining], [60, 30, 30]);
+    assert.equal(items[2].myPoints, 0);
+    assert.equal(budgetSummary({ items, settings: ROOM_PRESETS.basic }).showReserve, false);
+    assert.equal(budgetSummary({ items, settings: ROOM_PRESETS['one-for-all'] }).perItemBudget, 5);
+  });
+
+  test('phone hold previews locally and commits once, cancellation restores the view', async t => {
+    const { bindBidHold, holdingBid } = await import('../public/js/bid-hold.js');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const button = Object.assign(new EventTarget(), { setPointerCapture() {} });
+    const phone = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: true }) });
+    const item = { id: 'item', myPoints: 0 };
+    const view = { me: {}, items: [item], settings: {}, roundId: 'test' };
+    let previews = 0, commits = 0, resets = 0;
+    bindBidHold(button, view, item, () => previews++, () => commits++, () => resets++, phone);
+    const press = () => button.dispatchEvent(Object.assign(new Event('pointerdown'), { isPrimary: true, button: 0 }));
+    press();
+    assert.equal(holdingBid(view), true);
+    t.mock.timers.tick(400);
+    t.mock.timers.tick(125);
+    assert.equal(previews, 2);
+    assert.equal(commits, 0);
+    button.dispatchEvent(new Event('pointerup'));
+    assert.equal(commits, 1);
+    assert.equal(holdingBid(view), false);
+    press();
+    t.mock.timers.tick(400);
+    button.dispatchEvent(new Event('pointercancel'));
+    t.mock.timers.tick(500);
+    assert.equal(resets, 1);
+    assert.equal(commits, 1);
+    assert.equal(previews, 3);
+  });
+
+  test('bid filter includes both own and foreign stakes and falls back for spectators', async () => {
+    const { filterPool } = await import('../public/js/pool-view.js');
+    const items = [{ isOwn: true, myPoints: 5 }, { myPoints: 10 }, { myPoints: 0 }];
+    const result = filterPool(items, 'bids', false);
+    assert.deepEqual(result.counts, { all: 3, own: 1, others: 2, bids: 2 });
+    assert.deepEqual(result.visibleItems, items.slice(0, 2));
+    assert.deepEqual(filterPool(items, 'bids', true).visibleItems, items);
+    items[0].myPoints = 0;
+    assert.deepEqual(filterPool(items, 'bids', false).visibleItems, [items[1]]);
   });
 });
 
