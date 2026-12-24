@@ -218,7 +218,7 @@ export class StageWheel {
     const stats = node('div', 'lot-stat');
     const points = node('span', 'lot-points', String(item.totalPoints));
     points.append(node('small', '', ' очк.'));
-    const risk = node('span', 'lot-risk', champion ? 'Победитель' : 'риск ');
+    const risk = node('span', 'lot-risk', champion ? 'Победитель' : 'сектор ');
     if (!champion) risk.append(node('b', '', riskLabel(item.roundElimShare)));
     stats.append(points, risk);
     card.append(node('h3', '', item.title), stats);
@@ -327,7 +327,7 @@ export class StageWheel {
     this.elimination = item;
     this.slices = slices;
     const banner = byId('elimination-banner');
-    const risk = node('p', 'elimination-risk', 'Риск выбывания');
+    const risk = node('p', 'elimination-risk', 'Сектор выбывания');
     risk.append(node('strong', '', riskLabel(item.roundElimShare)));
     const burned = node('div', 'burned-points');
     burned.append(node('span', 'burned-label', 'Сгоревшие очки'));

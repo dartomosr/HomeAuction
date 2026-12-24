@@ -11,6 +11,30 @@ store.socket = socket;
 
 export function initSocketClient() {
 const updatePoolTimer = createPoolTimerDisplay(dom.poolTimer);
+let replaced = false;
+let bannerTimer;
+function lockConnection() {
+  clearTimeout(bannerTimer);
+  dom.screenApp.inert = true;
+  dom.screenJoin.inert = true;
+  dom.unusedDialog.close();
+  store.autoSpinActive = false;
+  clearTimeout(store.autoSpinTimer);
+  dom.connectionBanner.hidden = false;
+  dom.connectionBanner.classList.remove('restored');
+  dom.connectionBanner.textContent = replaced
+    ? 'Игра открыта в другой вкладке. Эта вкладка неактивна.'
+    : 'Соединение потеряно. Переподключение…';
+}
+
+socket.on('notice', showToast);
+socket.on('session_replaced', () => {
+  replaced = true;
+  lockConnection();
+  socket.disconnect();
+});
+socket.on('disconnect', lockConnection);
+socket.on('connect_error', lockConnection);
 socket.on('connect', () => {
   if (store.myToken && store.myName) {
     socket.emit('join', { token: store.myToken, name: store.myName, isSpectator: store.isSpectator });
@@ -38,6 +62,7 @@ socket.on('kicked', ({ reason }) => {
   updatePoolTimer(null);
   resetClientVisualState();
   closeAllItemsModal();
+  dom.unusedDialog.close();
   store.appState = null;
   store.myToken = null;
   removeSetting('auction_token');
@@ -56,6 +81,7 @@ socket.on('auction_hard_reset', () => {
   dom.setPoolTimerDuration.value = dom.setPoolTimerDuration.defaultValue;
   resetClientVisualState();
   closeAllItemsModal();
+  dom.unusedDialog.close();
   store.appState = null;
   store.myToken = null;
   removeSetting('auction_token');
@@ -71,6 +97,22 @@ socket.on('auction_hard_reset', () => {
 
 // 7. ПОЛУЧЕНИЕ ОБНОВЛЕНИЯ СОСТОЯНИЯ ОТ СЕРВЕРА
 socket.on('state_update', (state) => {
+  if (replaced) return;
+  if (dom.screenApp.inert && (state.me || !store.myToken || !store.myName)) {
+    dom.screenApp.inert = false;
+    dom.screenJoin.inert = false;
+    dom.connectionBanner.textContent = 'Соединение восстановлено';
+    dom.connectionBanner.classList.add('restored');
+    bannerTimer = setTimeout(() => { dom.connectionBanner.hidden = true; }, 2500);
+  }
+  if (store.appState?.roundId !== state.roundId) {
+    store.poolAuthorSlots.clear();
+    store.nextPoolAuthorSlot = 1;
+  }
+  if (!state.me?.isHost) {
+    store.autoSpinActive = false;
+    clearTimeout(store.autoSpinTimer);
+  }
   const prevPhase = store.appState ? store.appState.phase : null;
   const timer = state.poolTimer;
   if (timer && timer.duration !== store.appState?.poolTimer?.duration) {

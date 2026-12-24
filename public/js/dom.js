@@ -171,6 +171,11 @@ export const dom = {
   wheelCtx: document.getElementById('wheel-canvas').getContext('2d'),
   particleCtx: document.getElementById('wheel-particles').getContext('2d'),
   motionReduced: window.matchMedia('(prefers-reduced-motion: reduce)'),
+  connectionBanner: document.getElementById('connection-banner'),
+  warnUnused: document.getElementById('warn-unused'),
+  unusedDialog: document.getElementById('unused-dialog'),
+  unusedMessage: document.getElementById('unused-message'),
+  confirmReady: document.getElementById('confirm-ready'),
   toastContainer: document.getElementById('toast-container')
 };
 

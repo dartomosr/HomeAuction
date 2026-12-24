@@ -1,3 +1,4 @@
+import { updateOfflineTimes } from './offline-time.js';
 import { printLotColor, PAGE_DURATION, REVEAL_TIMING, CURTAIN_REVEAL_TIMING, stageLotColor, revealLayout, riskLabel, rankStageItems, stageCapacity, stageChanges, advanceCarousel } from './stage-model.js';
 import { StageSound } from './stage-audio.js';
 import { StageWheel } from './stage-wheel.js';
@@ -220,6 +221,8 @@ function renderLots({ pageChange = false, reactions = [], reveal = false } = {})
   }
 }
 
+setInterval(() => updateOfflineTimes(document), 1000);
+
 function renderPlayers(changes) {
   const players = snapshot?.players || [];
   const pages = Math.max(1, Math.ceil(players.length / capacity.players));
@@ -236,13 +239,20 @@ function renderPlayers(changes) {
       card.append(element('span', 'player-avatar'), info);
       playerNodes.set(player.id, card);
     }
-    card.classList.toggle('ready', Boolean(player.ready));
+    card.classList.toggle('ready', Boolean(player.online && player.ready));
     card.classList.toggle('offline', !player.online);
     card.querySelector('strong').textContent = player.name;
     card.querySelector('strong').title = player.name;
     card.querySelector('.player-avatar').textContent = Array.from(player.name)[0]?.toUpperCase() || '';
     card.style.setProperty('--avatar-hue', [...player.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360);
-    card.querySelector('.player-badge').textContent = !player.online ? 'Нет связи' : player.ready ? 'Готов' : 'Выбирает';
+    const badge = card.querySelector('.player-badge');
+    if (player.online) {
+      delete badge.dataset.offlineSince;
+      badge.textContent = player.ready ? 'Готов' : 'Выбирает';
+    } else {
+      badge.dataset.offlineSince = player.offlineSince;
+      updateOfflineTimes(card);
+    }
     if (fresh) move(card, [{ opacity: 0, transform: 'translateY(16px) scale(.85)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { delay: index * 40 });
     if (changes?.ready.some(ready => ready.id === player.id)) {
       pulse(card, 'ready-bloom');
@@ -682,6 +692,9 @@ sound.onChange();
 void sound.unlock();
 
 socket.on('state_update', state => {
+  for (const player of state.players) {
+    if (!player.online) player.offlineSince = Date.now() - (player.offlineMs || 0);
+  }
   updatePoolTimer(state.poolTimer);
   const previousLiveState = baseline?.roundId === state.roundId ? baseline : null;
   const changes = stageChanges(previousLiveState, state);

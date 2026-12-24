@@ -243,8 +243,9 @@ function buildStageState() {
     } } : {}),
     totalBank: items.reduce((bank, item) => bank + Object.entries(item.allocations || {})
       .reduce((sum, [token, points]) => sum + (activeTokens.has(token) ? points : 0), 0), 0),
-    players: players.map(({ id, name, ready, online, token }) => ({
+    players: players.map(({ id, name, ready, online, token, offlineSince }) => ({
       id, name, ready, online,
+      ...(offlineSince != null ? { offlineMs: Date.now() - offlineSince } : {}),
       ...(finished ? {
         investedPoints: items.reduce((sum, item) => sum + (item.allocations?.[token] || 0), 0),
         winnerPoints: winningItem?.allocations?.[token] || 0
@@ -269,19 +270,42 @@ function buildStageState() {
   };
 }
 
+// Ключи групп живут один раунд и не попадают в именной список участников.
+const anonymousAuthors = new Map();
+let authorRound;
+
+function getAuthorGroup(viewer, token) {
+  if (authorRound !== state.roundId) {
+    anonymousAuthors.clear();
+    authorRound = state.roundId;
+  }
+  if (!anonymousAuthors.has(viewer)) anonymousAuthors.set(viewer, new Map());
+  const groups = anonymousAuthors.get(viewer);
+  if (!groups.has(token)) groups.set(token, generateId());
+  return groups.get(token);
+}
+
 function buildClientState(forToken) {
   const me = state.players.get(forToken);
   const isHostViewer = Boolean(me && me.isHost);
 
   const playersList = [];
-  const authorSlots = new Map();
-  let nextOpponentSlot = 1;
+  const grouped = state.phase === 'POOL' && state.settings.foreignReserveMode === 'per_opponent';
+  // Безымянные пустые места не связываем с порядком входа в комнату.
+  const authorGroups = new Set();
+  let groupCount = 0;
+  if (grouped) {
+    for (const item of state.items) {
+      if (!item.mergedInto && item.createdByToken !== forToken) {
+        authorGroups.add(getAuthorGroup(forToken, item.createdByToken));
+      }
+    }
+  }
   for (const p of state.players.values()) {
-    if (!p.isSpectator && p.token !== forToken) authorSlots.set(p.token, nextOpponentSlot++);
+    if (grouped && !p.isSpectator && p.token !== forToken) groupCount++;
     playersList.push({
       id: p.id,
-      authorKey: p.id,
-      authorSlot: !p.isSpectator && p.token !== forToken ? authorSlots.get(p.token) : 0,
+      offlineMs: p.offlineSince != null ? Date.now() - p.offlineSince : 0,
       name: p.name,
       isHost: p.isHost,
       ready: p.ready,
@@ -296,11 +320,6 @@ function buildClientState(forToken) {
   const reserveAllocation = getReserveAllocation();
   const myOpponentUsage = forToken ? getPerOpponentUsage(forToken) : { byAuthor: new Map(), ownSpent: 0 };
   const myFreeSpent = forToken ? getPerOpponentFreeSpent(forToken) : 0;
-  for (const item of state.items) {
-    if (!authorSlots.has(item.createdByToken) && item.createdByToken !== forToken) {
-      authorSlots.set(item.createdByToken, nextOpponentSlot++);
-    }
-  }
   const activeReveal = isRevealed ? getActiveRevealItems() : [];
   const totalEffectivePoints = activeReveal.reduce((acc, it) => acc + getEffectivePoints(it), 0);
 
@@ -337,12 +356,13 @@ function buildClientState(forToken) {
       if (!isRevealed) {
         return {
           id: item.id,
-          authorKey: state.players.get(item.createdByToken)?.id || item.createdByToken,
-          authorSlot: item.createdByToken === forToken ? 0 : authorSlots.get(item.createdByToken),
+          ...(grouped && !isOwn ? {
+            authorKey: getAuthorGroup(forToken, item.createdByToken),
+            opponentPointsUsed: myOpponentUsage.byAuthor.get(item.createdByToken) || 0
+          } : {}),
           title: item.title,
           myPoints: myPts,
           isOwn,
-          opponentPointsUsed: myOpponentUsage.byAuthor.get(item.createdByToken) || 0,
           isSystem: Boolean(item.isSystem),
           isFreeSlot: Boolean(item.isFreeSlot),
           canDelete: isOwn,
@@ -459,6 +479,8 @@ function buildClientState(forToken) {
       remainingPoints: Math.max(0, state.settings.maxPoints - mySpentPoints)
     } : null,
     players: playersList,
+    ...(grouped ? { authorGroups: [...authorGroups].sort(), groupCount } : {}),
+    roundId: state.roundId,
     items: itemsList,
     allItems: allItemsList,
     wheel: {

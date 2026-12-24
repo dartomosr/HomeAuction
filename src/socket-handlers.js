@@ -151,6 +151,14 @@ function registerSocketHandlers(io) {
       return;
     }
     let currentToken = null;
+    let replaced = false;
+    socket.data.clearSession = () => { currentToken = null; };
+    socket.data.deactivate = () => {
+      replaced = true;
+      currentToken = null;
+      socket.emit('session_replaced');
+      socket.disconnect?.(true);
+    };
     // Закрываем пул по дедлайну даже если новый пакет пришёл до вызова таймера Node.js.
     socket.onAny(expirePoolTimer);
 
@@ -196,6 +204,7 @@ function registerSocketHandlers(io) {
     socket.emit('state_update', buildClientState(null));
 
     socket.on('join', (joinData = {}) => {
+      if (replaced) return;
       const { token, name, isSpectator, preset } = joinData;
       const cleanName = (name || '').trim().slice(0, 24);
       if (!cleanName) return;
@@ -211,6 +220,7 @@ function registerSocketHandlers(io) {
       const canLoadInitialItems = state.players.size === 0 &&
         !state.players.has(playerToken) && !state.hostToken &&
         state.items.length === 0 && !spectatorChoice;
+      if (currentToken && playerToken !== currentToken) return;
       currentToken = playerToken;
 
       let player = state.players.get(playerToken);
@@ -231,7 +241,11 @@ function registerSocketHandlers(io) {
         state.players.set(playerToken, player);
       } else {
         if (!player.id) player.id = generateId();
+        if (player.socketId !== socket.id) {
+          io.sockets.sockets.get(player.socketId)?.data.deactivate?.();
+        }
         player.socketId = socket.id;
+        player.offlineSince = null;
         player.name = cleanName;
         player.online = true;
         if (hasSpectatorChoice) {
@@ -269,9 +283,27 @@ function registerSocketHandlers(io) {
       }
 
       socket.emit('joined', { token: playerToken });
+      for (const message of player.pendingRefunds || []) socket.emit('notice', message);
+      delete player.pendingRefunds;
       reconcilePerOpponentBids();
       broadcastState();
       checkAllReady();
+    });
+
+    socket.on('transfer_host', ({ playerId } = {}) => {
+      const host = state.players.get(currentToken);
+      if (!host?.isHost || host.socketId !== socket.id || state.wheel.isSpinning) return;
+      const next = [...state.players.values()].find(p => p.id === playerId);
+      if (!next?.online || next.isSpectator || next === host) return;
+      host.isHost = false;
+      next.isHost = true;
+      state.hostToken = next.token;
+      wheelPresentation = { active: false, nextSpinAt: 0 };
+      for (const screen of stageScreens) screen.emit('wheel_presentation', { ...wheelPresentation, serverNow: Date.now() });
+      broadcastState();
+      for (const p of state.players.values()) {
+        if (p.online) io.to(p.socketId).emit('notice', `Теперь аукцион ведёт ${next.name}.`);
+      }
     });
 
     // Кик пользователя из лобби Хостом
@@ -298,6 +330,8 @@ function registerSocketHandlers(io) {
       }
 
       if (targetPlayer.socketId) {
+        const targetSocket = io.sockets.sockets.get(targetPlayer.socketId);
+        targetSocket?.data.clearSession?.();
         io.to(targetPlayer.socketId).emit('kicked', {
           reason: 'Ведущий удалил вас из комнаты.'
         });
@@ -557,15 +591,23 @@ function registerSocketHandlers(io) {
       const isOwner = targetItem.createdByToken === currentToken;
       const isHost = Boolean(player.isHost);
 
-      if (isOwner && !player.ready) {
-        state.items.splice(idx, 1);
-        redistributeOwnItems(targetItem.createdByToken);
-        broadcastState();
-      } else if (isHost) {
-        state.items.splice(idx, 1);
-        redistributeOwnItems(targetItem.createdByToken);
-        broadcastState();
+      if (!isHost && (!isOwner || player.ready)) return;
+      state.items.splice(idx, 1);
+      redistributeOwnItems(targetItem.createdByToken);
+      for (const [token, points] of Object.entries(targetItem.allocations)) {
+        const bidder = state.players.get(token);
+        if (!bidder || points <= 0) continue;
+        const wasReady = bidder.ready;
+        bidder.ready = false;
+        const redistributed = state.settings.distributionMode === 'equal_split' &&
+          token === targetItem.createdByToken && !targetItem.isFreeSlot && !targetItem.isSystem &&
+          state.items.some(it => it.createdByToken === token && !it.isFreeSlot && !it.isSystem);
+        const refund = redistributed ? 'Очки распределены заново.' : `Возвращено ${points} очк.`;
+        const message = `Вариант «${targetItem.title}» удалён. ${refund}${wasReady ? ' Готовность снята.' : ''}`;
+        if (bidder.online) io.to(bidder.socketId).emit('notice', message);
+        else (bidder.pendingRefunds ??= []).push(message);
       }
+      broadcastState();
     });
 
     // Изменение тайной ставки очков на конкретный вариант
@@ -794,7 +836,7 @@ function registerSocketHandlers(io) {
       state.players.clear();
       state.items = [];
       state.wheel = { predeterminedWinnerId: null, isSpinning: false, history: [], winner: null, awards: null };
-      for (const sock of io.sockets.sockets.values()) sock.data.auctionToken = null;
+      for (const sock of io.sockets.sockets.values()) sock.data.clearSession?.();
       io.emit('auction_hard_reset');
       for (const sock of io.sockets.sockets.values()) {
         sock.emit('state_update', stageScreens.has(sock) ? buildStageState() : buildClientState(null));
@@ -819,6 +861,7 @@ function registerSocketHandlers(io) {
 
       for (const p of state.players.values()) {
         p.ready = false;
+        delete p.pendingRefunds;
       }
 
       if (clearItems) {
@@ -842,7 +885,9 @@ function registerSocketHandlers(io) {
     socket.on('disconnect', () => {
       if (currentToken && state.players.has(currentToken)) {
         const player = state.players.get(currentToken);
+        if (player.socketId !== socket.id) return;
         player.online = false;
+        player.offlineSince = Date.now();
         broadcastState();
       }
     });

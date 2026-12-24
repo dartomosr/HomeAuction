@@ -1,3 +1,5 @@
+import { updateOfflineTimes } from './offline-time.js';
+import { maxBid } from './bid-limits.js';
 import { store, writeSetting } from './store.js';
 import { dom } from './dom.js';
 import { ELIMINATION_EFFECTS, THEME_WHEEL_PALETTES } from './constants.js';
@@ -122,6 +124,8 @@ function updateSoundButton() {
 let awardsRevealTimer = null;
 let displayedAwards = null;
 
+setInterval(() => updateOfflineTimes(dom.playersListEl), 1000);
+
 function renderSidebar(state) {
   if (state.phase !== 'FINISHED') {
     displayedAwards = null;
@@ -160,7 +164,12 @@ function renderSidebar(state) {
     const rightWrap = document.createElement('div');
     rightWrap.className = 'player-right-wrap';
 
-    if (p.isSpectator) {
+    if (!p.online) {
+      const status = document.createElement('span');
+      status.className = 'player-status status-offline';
+      status.dataset.offlineSince = Date.now() - p.offlineMs;
+      rightWrap.appendChild(status);
+    } else if (p.isSpectator) {
       const spectatorTag = document.createElement('span');
       spectatorTag.className = 'spectator-tag';
       spectatorTag.textContent = '👁 ЗРИТЕЛЬ';
@@ -169,13 +178,27 @@ function renderSidebar(state) {
       const status = document.createElement('span');
       const award = displayedAwards?.[p.id];
       status.className = `player-status ${award ? 'status-award' : (p.ready ? 'status-ready' : 'status-wait')}`;
-      status.textContent = award?.title || (p.ready ? 'ГОТОВ' : 'ДУМАЕТ');
+      status.textContent = award?.title || (p.ready ? 'ГОТОВ' : 'ВЫБИРАЕТ');
       if (award) status.title = award.hint;
       rightWrap.appendChild(status);
     }
 
-    // Кнопка кика пользователя из лобби для Хоста
+    // Управление участниками доступно ведущему между вращениями.
     if (p.canKick && !state.wheel.isSpinning) {
+      if (p.online && !p.isSpectator) {
+        const transfer = document.createElement('button');
+        transfer.type = 'button';
+        transfer.className = 'btn btn-sm transfer-host';
+        transfer.textContent = 'Хост ↗';
+        transfer.title = 'Передать права ведущего';
+        transfer.setAttribute('aria-label', 'Передать права ведущего игроку ' + p.name);
+        transfer.addEventListener('click', () => {
+          if (confirm('Передать права ведущего игроку «' + p.name + '»? Вы останетесь участником.')) {
+            store.socket.emit('transfer_host', { playerId: p.id });
+          }
+        });
+        rightWrap.appendChild(transfer);
+      }
       const kickBtn = document.createElement('button');
       kickBtn.type = 'button';
       kickBtn.className = 'btn-kick-player';
@@ -194,6 +217,8 @@ function renderSidebar(state) {
     dom.playersListEl.appendChild(li);
   });
 
+  updateOfflineTimes(dom.playersListEl);
+
 // Сводка настроек
   dom.roMaxPoints.textContent = state.settings.maxPoints;
   dom.roMinimumBid.textContent = state.settings.minimumBid > 0 ? `${state.settings.minimumBid} очк.` : 'Выключена';
@@ -204,7 +229,7 @@ function renderSidebar(state) {
     ? `${state.settings.maxPoints - foreignReserve} очк.` : `Все ${state.settings.maxPoints} очк.`;
   dom.roForeignPoints.textContent = state.settings.restrictOwnPoints ? `${foreignReserve} очк.` : 'Нет ограничений';
   dom.ruleZeroItems.textContent = state.settings.keepZeroItems
-    ? `До ${state.settings.zeroItemWeight} очк.`
+    ? `Мин. вес ${state.settings.zeroItemWeight}`
     : 'Выключена';
   dom.ruleReactions.textContent = state.settings.allowReactions ? 'Включены' : 'Выключены';
   renderSettingsRuleGroups(state.settings);
@@ -449,12 +474,14 @@ function renderPoolView(state) {
       }
       return store.poolAuthorSlots.get(key);
     };
-    const opponents = (state.players || []).filter(player => !player.isSpectator && !player.isMe)
-      .map(player => ({ ...player, displaySlot: slotForAuthor(player.authorKey) }))
-      .sort((a, b) => a.displaySlot - b.displaySlot);
+    const opponents = state.authorGroups.map(slotForAuthor);
+    for (let slot = 1; opponents.length < state.groupCount; slot++) {
+      if (!opponents.includes(slot)) opponents.push(slot);
+    }
+    opponents.sort((a, b) => a - b);
     const groups = new Map([[0, { title: 'Мои варианты', items: [], own: true }]]);
-    opponents.forEach(player => groups.set(player.displaySlot, {
-      title: `Игрок ${player.displaySlot}`, items: [], own: false, slot: player.displaySlot
+    opponents.forEach(slot => groups.set(slot, {
+      title: 'Игрок ' + slot, items: [], own: false, slot
     }));
     visibleItems.forEach(item => {
       const slot = item.isOwn ? 0 : slotForAuthor(item.authorKey);
@@ -626,25 +653,8 @@ function renderPoolView(state) {
     const controls = document.createElement('div');
     controls.className = 'pool-item-controls';
 
-    const ownLimit = state.settings.maxPoints - reserve;
     const minimumBid = Number(state.settings.minimumBid) || 0;
-    const allowedByOwnership = item.canDelete
-      ? Math.max(0, ownLimit - (state.me.mySpentOwnPoints - item.myPoints))
-      : state.settings.maxPoints;
-    let maxPossibleForThisItem = Math.max(0, Math.min(item.myPoints + state.me.remainingPoints, allowedByOwnership));
-    if (state.settings.foreignReserveMode === 'per_opponent') {
-      const freeRemaining = Math.max(0, state.effectiveFreePoints - state.effectiveFreeSpent);
-      const authorQuotaRemaining = item.isOwn
-        ? 0
-        : Math.max(0, state.quotaPerOpponent - (item.opponentPointsUsed || 0));
-      const additionalCapacity = item.isOwn
-        ? freeRemaining
-        : authorQuotaRemaining + freeRemaining;
-      maxPossibleForThisItem = Math.max(item.myPoints, Math.min(
-        item.myPoints + state.me.remainingPoints,
-        item.myPoints + additionalCapacity
-      ));
-    }
+    const maxPossibleForThisItem = maxBid(state, item);
 
     const makeStepBtn = (label, delta, reset = false, stepClass = '') => {
       const b = document.createElement('button');

@@ -398,6 +398,7 @@
 
 .player-item {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -408,8 +409,30 @@
   font-size: 0.88rem;
 }
 
-.player-item.is-offline {
-  opacity: 0.5;
+.player-item.is-offline .player-name-wrap { opacity: 0.72; }
+.status-offline { color: #ffb6b6; background: #612e38; }
+.transfer-host.btn { font-size: 0.72rem; padding: 3px 6px; }
+
+#connection-banner {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10000;
+  padding: 12px;
+  text-align: center;
+  font-weight: 700;
+  color: #201805;
+  background: #ffce75;
+}
+#connection-banner.restored { background: #91e8ae; }
+.metric-help {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  white-space: normal;
 }
 
 .player-name-wrap {
@@ -423,6 +446,7 @@
 
 .player-right-wrap {
   display: flex;
+  margin-left: auto;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;

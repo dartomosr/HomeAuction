@@ -1,5 +1,6 @@
 import { reportWheelPresentation } from './wheel-presentation.js';
-import { store, writeSetting } from './store.js';
+import { canIncreaseBid } from './bid-limits.js';
+import { store, writeSetting, readSetting } from './store.js';
 import { dom } from './dom.js';
 import { socket, initSocketClient } from './socket-client.js';
 import { initAudio, playUiClickSound, playUiSliderSound, playUiReadySound } from './audio.js';
@@ -70,7 +71,7 @@ function getPresetDetails(settings) {
   const details = [`${settings.maxPoints} очков`, `${settings.maxItems} лотов`];
   if (settings.minimumBid > 0) details.push(`ставка от ${settings.minimumBid} очков`);
   else if (settings.restrictOwnPoints) details.push(`${settings.maxPoints - settings.foreignOnlyPoints} свободных очков`);
-  else if (settings.keepZeroItems) details.push(`поддержка до ${settings.zeroItemWeight} очков`);
+  else if (settings.keepZeroItems) details.push(`минимальный вес лота ${settings.zeroItemWeight} очк.`);
   else details.push('классика');
   if (settings.allowReactions) details.push('реакции');
   return details;
@@ -607,11 +608,46 @@ dom.btnClearPoints.addEventListener('click', () => {
 });
 
 // Готовность
-dom.btnReady.addEventListener('click', () => {
+dom.warnUnused.checked = readSetting('auction_warn_unused', 'on') !== 'off';
+dom.warnUnused.addEventListener('change', () => {
+  writeSetting('auction_warn_unused', dom.warnUnused.checked ? 'on' : 'off');
+});
+for (const button of document.querySelectorAll('.metric-help')) {
+  button.addEventListener('click', () => showToast(button.title));
+}
+
+function toggleReady() {
+  if (!socket.connected || dom.screenApp.inert || store.appState?.phase !== 'POOL') return;
   triggerHaptic(store.appState && !store.appState.me.ready ? 'success' : 'light');
   if (store.soundEnabled) initAudio();
   playUiReadySound(Boolean(store.appState && !store.appState.me.ready));
   socket.emit('toggle_ready');
+}
+
+function refreshUnusedMessage() {
+  const state = store.appState;
+  if (!state || !canIncreaseBid(state)) {
+    dom.unusedDialog.close();
+    return;
+  }
+  dom.unusedMessage.textContent = 'Распределено ' + state.me.mySpentPoints + ' из ' +
+    state.settings.maxPoints + ' очк. Остаток (' + state.me.remainingPoints + ' очк.) не повлияет на результат.';
+}
+
+dom.btnReady.addEventListener('click', () => {
+  if (dom.warnUnused.checked && canIncreaseBid(store.appState)) {
+    refreshUnusedMessage();
+    dom.unusedDialog.showModal();
+  } else {
+    toggleReady();
+  }
+});
+document.addEventListener('auction:state-update', () => {
+  if (dom.unusedDialog.open) refreshUnusedMessage();
+});
+dom.confirmReady.addEventListener('click', () => {
+  dom.unusedDialog.close();
+  if (!store.appState?.me?.ready) toggleReady();
 });
 dom.btnReadyMobile.addEventListener('click', () => dom.btnReady.click());
 

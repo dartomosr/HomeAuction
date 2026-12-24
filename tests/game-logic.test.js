@@ -439,7 +439,9 @@ describe('isolated backend unit checks', () => {
     assert.equal(clientState.allItems[0].myPoints, 3);
     assert.equal('totalPoints' in clientState.items[0], false);
     assert.equal('contributors' in clientState.allItems[0], false);
-    assert.equal(JSON.stringify(clientState).includes('17'), false);
+    // Random round IDs can contain "17". Changing a private bid must leave the entire view unchanged.
+    state.items[0].allocations.player2 = 29;
+    assert.deepEqual(buildClientState('player1'), clientState);
   });
 
   test('sends anonymous reaction totals and only the requesting player’s reaction', () => {
@@ -477,6 +479,157 @@ describe('isolated backend unit checks', () => {
     assert.equal(pickPredeterminedWinner(candidates), 'high');
     t.mock.method(Math, 'random', () => 0.9);
     assert.equal(pickEliminatedItem(candidates), candidates[1]);
+  });
+});
+
+describe('first-stage room rules', () => {
+  beforeEach(resetState);
+  afterEach(resetState);
+
+  test('deletion unlocks only affected bidders and keeps the deadline', t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    const { connect } = createSocketHarness();
+    const host = connect('h'), bidder = connect('b'), other = connect('o');
+    join(host, 'host', 'Host');
+    join(bidder, 'bidder', 'Bidder');
+    join(other, 'other', 'Other');
+    host.receive('pool_timer', { action: 'start', duration: 60 });
+    const deadline = state.poolTimer.endsAt;
+    host.receive('add_item', { title: 'Deleted' });
+    host.receive('add_item', { title: 'Kept' });
+    const itemId = state.items[0].id;
+    bidder.receive('set_points', { itemId, points: 50 });
+    other.receive('set_points', { itemId: state.items[1].id, points: 10 });
+    bidder.receive('toggle_ready');
+    other.receive('toggle_ready');
+    host.receive('delete_item', { itemId });
+    host.receive('toggle_ready');
+    assert.equal(state.phase, 'POOL');
+    assert.equal(state.poolTimer.endsAt, deadline);
+    assert.equal(buildClientState('bidder').me.remainingPoints, 50);
+    assert.equal(state.players.get('bidder').ready, false);
+    assert.equal(state.players.get('other').ready, true);
+    assert.match(bidder.received.find(e => e.event === 'notice').args[0], /Deleted.*50.*Готовность/);
+    assert.ok(!other.received.some(e => e.event === 'notice'));
+    t.mock.timers.tick(60000);
+    assert.equal(state.phase, 'REVEAL');
+  });
+
+  test('anonymous groups survive updates, rotate on reset and hide removed authors', () => {
+    const { connect } = createSocketHarness();
+    const host = connect('h'), author = connect('a');
+    join(host, 'host', 'Host', { preset: 'investor' });
+    join(author, 'secret-author-token', 'Author');
+    author.receive('add_item', { title: 'A' });
+    author.receive('add_item', { title: 'B' });
+    const view = buildClientState('host');
+    const key = view.items[0].authorKey;
+    assert.ok(view.authorGroups.includes(key));
+    assert.notEqual(buildClientState(null).items[0].authorKey, key);
+    assert.equal(key, view.items[1].authorKey);
+    assert.ok(view.players.every(p => p.id !== key && !('authorKey' in p) && !('authorSlot' in p)));
+    assert.equal(buildClientState('host').items[0].authorKey, key);
+    host.receive('reset_auction', { clearItems: false });
+    assert.notEqual(buildClientState('host').items[0].authorKey, key);
+    host.receive('kick_player', { playerId: state.players.get('secret-author-token').id });
+    assert.ok(!JSON.stringify(buildClientState('host')).includes('secret-author-token'));
+    state.settings = { ...DEFAULT_SETTINGS };
+    assert.ok(!('authorKey' in buildClientState('host').items[0]));
+  });
+
+  test('replaced connection cannot act or take the live participant offline', () => {
+    const { connect } = createSocketHarness();
+    const old = connect('old'), current = connect('new');
+    join(old, 'host', 'Host');
+    join(current, 'host', 'Host');
+    assert.ok(old.received.some(e => e.event === 'session_replaced'));
+    old.receive('add_item', { title: 'Stale' });
+    old.receive('disconnect');
+    assert.equal(state.items.length, 0);
+    assert.equal(state.players.get('host').online, true);
+    current.receive('disconnect');
+    assert.equal(state.players.get('host').online, false);
+    assert.ok(state.players.get('host').offlineSince);
+  });
+
+  test('only the host can hand over to an online player between spins', () => {
+    const { connect } = createSocketHarness();
+    const host = connect('h'), next = connect('n'), viewer = connect('v');
+    join(host, 'host', 'Host');
+    join(next, 'next', 'Next');
+    join(viewer, 'viewer', 'Viewer', { isSpectator: true });
+    host.receive('add_item', { title: 'Kept' });
+    host.receive('set_points', { itemId: state.items[0].id, points: 24 });
+    const target = { playerId: state.players.get('next').id };
+    next.receive('transfer_host', target);
+    host.receive('transfer_host', { playerId: state.players.get('viewer').id });
+    assert.equal(state.hostToken, 'host');
+    state.wheel.isSpinning = true;
+    host.receive('transfer_host', target);
+    state.wheel.isSpinning = false;
+    assert.equal(state.hostToken, 'host');
+    next.receive('disconnect');
+    host.receive('transfer_host', target);
+    assert.equal(state.hostToken, 'host');
+    join(connect('back'), 'next', 'Next');
+    host.receive('transfer_host', target);
+    assert.equal(state.hostToken, 'next');
+    assert.equal(buildClientState('host').me.isHost, false);
+    assert.equal(buildClientState('next').me.isHost, true);
+    assert.equal(state.items[0].allocations.host, 24);
+    assert.ok(viewer.received.some(e => e.event === 'notice' && e.args[0].includes('Next')));
+  });
+
+  test('unused budget warning requires a legal higher bid', async () => {
+    const { canIncreaseBid } = await import('../public/js/bid-limits.js');
+    const view = {
+      phase: 'POOL', settings: ROOM_PRESETS.diplomacy,
+      me: { remainingPoints: 25, mySpentOwnPoints: 25 },
+      items: [{ isOwn: true, myPoints: 25 }]
+    };
+    assert.equal(canIncreaseBid(view), false);
+    view.items.push({ isOwn: false, myPoints: 0, opponentPointsUsed: 0 });
+    assert.equal(canIncreaseBid(view), true);
+    view.settings = ROOM_PRESETS['all-or-nothing'];
+    view.items.shift();
+    assert.equal(canIncreaseBid(view), false);
+    view.settings = ROOM_PRESETS.investor;
+    Object.assign(view, { quotaPerOpponent: 30, effectiveFreePoints: 40, effectiveFreeSpent: 40 });
+    assert.equal(canIncreaseBid(view), true);
+    view.items[0].opponentPointsUsed = 30;
+    assert.equal(canIncreaseBid(view), false);
+    view.settings = ROOM_PRESETS['one-for-all'];
+    view.items = [{ isOwn: true, myPoints: 0 }];
+    assert.equal(canIncreaseBid(view), false);
+  });
+
+  test('offline refunds are shown once on reconnect and elapsed time reaches the stage', t => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+    const { connect } = createSocketHarness();
+    const host = connect('h'), bidder = connect('b');
+    join(host, 'host', 'Host');
+    join(bidder, 'bidder', 'Bidder');
+    host.receive('add_item', { title: 'Gone' });
+    const itemId = state.items[0].id;
+    bidder.receive('set_points', { itemId, points: 15 });
+    bidder.receive('toggle_ready');
+    bidder.receive('disconnect');
+    t.mock.timers.tick(84000);
+    assert.equal(buildStageState().players[1].offlineMs, 84000);
+    assert.equal(buildClientState('host').players[1].offlineMs, 84000);
+    host.receive('delete_item', { itemId });
+    const back = connect('back');
+    join(back, 'bidder', 'Bidder');
+    join(back, 'bidder', 'Bidder');
+    const notices = back.received.filter(e => e.event === 'notice');
+    assert.equal(notices.length, 1);
+    assert.match(notices[0].args[0], /Gone.*15/);
+    assert.equal(buildClientState('host').players[1].offlineMs, 0);
+  });
+
+  test('chaos preserves the minimum weight rather than adding a bonus', () => {
+    const weights = [0, 1, 4, 5, 6].map(points => getEffectivePoints({ allocations: { p: points } }, ROOM_PRESETS.chaos));
+    assert.deepEqual(weights, [5, 5, 5, 5, 6]);
   });
 });
 

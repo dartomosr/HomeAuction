@@ -78,6 +78,8 @@
             <button id="btn-toggle-effects" type="button" class="btn btn-icon" aria-pressed="true">Эффекты: ВКЛ</button>
           </div>
           <hr class="divider" />
+          <label class="checkbox-group"><input id="warn-unused" type="checkbox" checked /> Предупреждать о свободных очках перед готовностью</label>
+          <hr class="divider" />
           <strong>Анимации выбывания</strong>
           <p>Выберите, какие эффекты могут выпасть. Если всё отключено — обычное сворачивание.</p>
           <label class="fx-master-row"><input type="checkbox" id="fx-master-toggle" /> Включить все эффекты</label>
@@ -180,6 +182,17 @@
   </dialog>
 
   <!-- Основной интерфейс аукциона -->
+  <div id="connection-banner" role="status" hidden></div>
+  <dialog id="unused-dialog" class="random-preset-dialog" aria-labelledby="unused-title" aria-describedby="unused-message">
+    <form method="dialog" class="random-preset-dialog-card">
+      <h2 id="unused-title">Остались свободные очки</h2>
+      <p id="unused-message"></p>
+      <div class="random-preset-dialog-actions">
+        <button type="submit" class="btn btn-outline" autofocus>Вернуться</button>
+        <button type="button" class="btn btn-primary" id="confirm-ready">Всё равно готов</button>
+      </div>
+    </form>
+  </dialog>
   <div id="screen-app" class="app-layout hidden">
     <div class="mobile-sidebar-triggers">
       <button type="button" id="mobile-open-players" class="mobile-sidebar-trigger" aria-controls="sheet-players" aria-expanded="false">
@@ -455,7 +468,7 @@
           <div class="card-header-strip pool-card-header">
             <span>ОБЩИЙ АНОНИМНЫЙ СПИСОК ВАРИАНТОВ <span id="pool-item-count" class="pool-item-count">0</span></span>
             <div class="pool-header-tools">
-              <span class="sub-hint">Чужие очки скрыты до готовности всех игроков</span>
+              <span class="sub-hint">Чужие ставки скрыты до общей готовности или окончания таймера</span>
               <div class="pool-item-filters" role="group" aria-label="Фильтр вариантов">
                 <button type="button" class="pool-item-filter is-active" data-pool-filter="all" aria-pressed="true">Все</button>
                 <button type="button" class="pool-item-filter" data-pool-filter="own" aria-pressed="false">Мои</button>
@@ -541,7 +554,7 @@
             <!-- Сводная таблица открытого пула -->
             <div class="card">
               <div class="card-header-strip">
-                <span>ОТКРЫТЫЙ ПУЛ И ТОЧНЫЕ ВЕРОЯТНОСТИ</span>
+                <span>ОТКРЫТЫЙ ПУЛ И СЕКТОРА КОЛЕСА</span>
               </div>
               <div class="table-scroll">
                 <table class="reveal-table">
@@ -550,8 +563,8 @@
                       <th>Вариант</th>
                       <th>Всего очков</th>
                       <th>Мои</th>
-                      <th title="Итоговая математическая вероятность стать последним выжившим">Шанс победы</th>
-                      <th title="Размер сектора выбывания в текущем раунде">Риск вылета</th>
+                      <th><button type="button" class="metric-help" title="Доля веса варианта в общем весе перед первым вращением. После выбываний не пересчитывается.">Стартовый шанс победы</button></th>
+                      <th><button type="button" class="metric-help" title="Доля колеса в этом раунде. Чем больше вес варианта, тем уже сектор. Это не вероятность вылета.">Размер сектора</button></th>
                       <th>Статус</th>
                     </tr>
                   </thead>
