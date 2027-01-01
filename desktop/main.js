@@ -19,6 +19,7 @@ const {
 } = require('./tunnel-utils');
 
 const execFileAsync = promisify(execFile);
+const linux = process.platform === 'linux';
 const localAppDirectory = path.join(
   process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
   'HomeAuction',
@@ -84,19 +85,24 @@ function setTunnelStatus(status) {
 }
 
 function getServerExecutable() {
+  if (linux) return app.isPackaged
+    ? path.join(process.resourcesPath, 'server', 'server.js')
+    : path.resolve(__dirname, '..', 'server.js');
   return app.isPackaged
     ? path.join(path.dirname(process.resourcesPath), 'server', 'HomeAuctionServer.exe')
     : path.resolve(__dirname, '..', 'dist', 'HomeAuctionServer.exe');
 }
 
 function getBundledTunnelExecutable() {
+  const name = linux ? 'cloudflared' : 'cloudflared.exe';
   return app.isPackaged
-    ? path.join(process.resourcesPath, 'cloudflared.exe')
-    : path.resolve(__dirname, '..', 'build', 'cloudflared.exe');
+    ? path.join(process.resourcesPath, name)
+    : path.resolve(__dirname, '..', 'build', name);
 }
 
 async function getTunnelExecutable() {
   const bundledPath = getBundledTunnelExecutable();
+  if (linux) return bundledPath;
   const bundledBuffer = await fsp.readFile(bundledPath);
   await fsp.mkdir(localAppDirectory, { recursive: true });
   const executablePath = path.join(localAppDirectory, 'cloudflared.exe');
@@ -229,13 +235,17 @@ function requestServerStatus(address) {
   });
 }
 
+function isRunning(child) {
+  return child.exitCode === null && child.signalCode === null;
+}
+
 function waitForServer(child, address, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve, reject) => {
     let finished = false;
     const check = async () => {
       if (finished) return;
-      if (child.exitCode !== null) {
+      if (!isRunning(child)) {
         finished = true;
         reject(new Error('Серверный процесс завершился до начала ответа HTTP.'));
         return;
@@ -278,6 +288,7 @@ async function ensureServerStarted() {
   const serverExecutable = getServerExecutable();
   await fsp.access(serverExecutable);
   const port = await findFreePort();
+  if (isQuitting) return;
   state.serverAddress = `http://127.0.0.1:${port}`;
   const localIp = getLocalIPv4();
   state.wifiAddress = localIp ? `http://${localIp}:${port}` : '';
@@ -285,9 +296,10 @@ async function ensureServerStarted() {
   setServerStatus('Запускается');
   addLog(`Выбран свободный порт ${port}. Запуск сервера...`);
 
-  serverProcess = spawn(serverExecutable, [], {
+  serverProcess = spawn(linux ? process.execPath : serverExecutable, linux ? [serverExecutable] : [], {
     env: {
       ...process.env,
+      ...(linux && { ELECTRON_RUN_AS_NODE: '1' }),
       PORT: String(port),
       HOMEAUCTION_MANAGED: '1',
       HOMEAUCTION_STAGE_KEY: state.stageKey
@@ -319,7 +331,7 @@ async function ensureServerStarted() {
 
   try {
     await waitForServer(child, state.serverAddress);
-    if (child.exitCode !== null || serverProcess !== child) {
+    if (!isRunning(child) || serverProcess !== child) {
       throw new Error('Сервер завершился при проверке готовности.');
     }
     serverReady = true;
@@ -431,7 +443,7 @@ async function startTunnel() {
   }
 }
 async function terminateProcessTree(child) {
-  if (!child || child.exitCode !== null) return;
+  if (!child || !isRunning(child)) return;
   const closed = new Promise((resolve) => child.once('close', resolve));
   if (process.platform === 'win32' && child.pid) {
     try {
@@ -440,7 +452,7 @@ async function terminateProcessTree(child) {
         timeout: 7000
       });
     } catch (error) {
-      if (child.exitCode === null) {
+      if (isRunning(child)) {
         child.kill();
         addLog(`taskkill не завершил процесс ${child.pid}: ${error.message}; отправлен резервный сигнал.`);
       }
@@ -452,13 +464,13 @@ async function terminateProcessTree(child) {
     closed,
     new Promise((resolve) => setTimeout(resolve, 7500))
   ]);
-  if (child.exitCode === null) {
+  if (isRunning(child)) {
     child.kill('SIGKILL');
     await Promise.race([
       closed,
       new Promise((resolve) => setTimeout(resolve, 3000))
     ]);
-    if (child.exitCode === null) {
+    if (isRunning(child)) {
       throw new Error(`Процесс ${child.pid} не завершился после остановки дерева процессов.`);
     }
   }
@@ -587,7 +599,8 @@ function createMainWindow() {
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault();
-      mainWindow.hide();
+      if (linux) app.quit();
+      else mainWindow.hide();
     }
   });
   mainWindow.on('closed', () => {
@@ -624,14 +637,14 @@ async function shutdown() {
 async function stopJobGuard() {
   const child = jobGuard;
   if (!child) return;
-  if (jobGuardReady && child.exitCode === null) {
+  if (jobGuardReady && isRunning(child)) {
     child.stdin.write('DISARM\n');
     await Promise.race([
       new Promise((resolve) => child.once('close', resolve)),
       new Promise((resolve) => setTimeout(resolve, 5000))
     ]);
   }
-  if (child.exitCode === null) {
+  if (isRunning(child)) {
     await terminateProcessTree(child);
   }
   jobGuard = null;
@@ -657,7 +670,9 @@ function registerIpcHandlers() {
   ipcMain.handle('homeauction:open-address', (_event, kind) => openAddress(kind));
   ipcMain.handle('homeauction:copy-address', (_event, kind) => copyAddress(kind));
   ipcMain.handle('homeauction:minimize', () => {
-    if (mainWindow) mainWindow.hide();
+    if (!mainWindow) return;
+    if (tray) mainWindow.hide();
+    else mainWindow.minimize();
   });
   ipcMain.handle('homeauction:quit', () => app.quit());
 }
@@ -666,6 +681,9 @@ const hasSingleInstance = app.requestSingleInstanceLock();
 if (!hasSingleInstance) {
   app.quit();
 } else {
+  if (linux) {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => app.quit());
+  }
   app.on('second-instance', () => showMainWindow());
   app.on('before-quit', (event) => {
     if (exitStarted) return;
@@ -674,7 +692,11 @@ if (!hasSingleInstance) {
   });
   app.whenReady().then(async () => {
     registerIpcHandlers();
-    createTray();
+    try {
+      createTray();
+    } catch (error) {
+      showError(error);
+    }
     createMainWindow();
     state.protocol = validateProtocol();
     await startJobGuard();
@@ -685,6 +707,7 @@ if (!hasSingleInstance) {
       addLog(`Не удалось запустить сервер: ${error.message}`);
       return;
     }
+    if (isQuitting || process.env.HOMEAUCTION_LOCAL_ONLY === '1') return;
     try {
       await startTunnel();
     } catch (error) {

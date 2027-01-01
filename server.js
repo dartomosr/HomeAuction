@@ -12,13 +12,13 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 app.get('/', (req, res, next) => {
-  if (req.query.mode === 'stage') return res.sendFile(path.join(__dirname, 'public', 'stage.html'));
+  if (req.query.mode === 'stage') return res.sendFile('public/stage.html', { root: __dirname });
   next();
 });
 app.get('/healthz', (_req, res) => {
   res.set('Cache-Control', 'no-store').status(204).end();
 });
-app.get('/stage-qr.js', (_req, res) => res.sendFile(path.join(__dirname, 'desktop', 'ui', 'qr.js')));
+app.get('/stage-qr.js', (_req, res) => res.sendFile('desktop/ui/qr.js', { root: __dirname }));
 app.use(express.static(path.join(__dirname, 'public')));
 registerSocketHandlers(io);
 

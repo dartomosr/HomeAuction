@@ -1,3 +1,4 @@
+import { prepareCloudflared } from './binaries.mjs';
 import { access } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -16,7 +17,9 @@ async function exists(filePath) {
   }
 }
 
-if (!(await exists(serverExecutable)) || !(await exists(cloudflaredExecutable))) {
+if (process.platform === 'linux') {
+  await prepareCloudflared();
+} else if (!(await exists(serverExecutable)) || !(await exists(cloudflaredExecutable))) {
   const buildServer = spawnSync('npm', ['run', 'build:exe'], {
     cwd: projectDirectory,
     stdio: 'inherit',

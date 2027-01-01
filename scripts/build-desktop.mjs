@@ -198,7 +198,7 @@ try {
   });
   await writeFile(path.join(appDirectory, 'package.json'), JSON.stringify({
     name: 'homeauction-desktop',
-    version: '1.0.0-rc.2',
+    version: JSON.parse(await readFile(path.join(projectDirectory, 'package.json'), 'utf8')).version,
     main: 'main.js'
   }, null, 2));
 

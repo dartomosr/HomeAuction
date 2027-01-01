@@ -1,0 +1,103 @@
+name: Build & Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия релиза, например v1.0.0-rc.3'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Validate version and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9]+([.-][a-zA-Z0-9]+)*)?$ ]]
+          npm ci
+          npm version "${TAG#v}" --workspaces --include-workspace-root --no-git-tag-version --allow-same-version
+          npm test
+      - name: Build Windows SFX
+        if: runner.os == 'Windows'
+        run: |
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:all
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/HomeAuction-Portable.exe)) { throw 'Missing 7-Zip SFX' }
+          node scripts/check-package.mjs
+      - name: Build and verify Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          npm run build:linux
+          mkdir .check
+          (cd .check && ../dist/HomeAuction-x86_64.AppImage --appimage-extract >/dev/null)
+          node scripts/check-package.mjs .check/squashfs-root
+          tar xzf dist/HomeAuction-linux-x64.tar.gz -C .check
+          node scripts/check-package.mjs .check/HomeAuction
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ runner.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/HomeAuction-Portable.exe
+            dist/HomeAuction-x86_64.AppImage
+            dist/HomeAuction-linux-x64.tar.gz
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+      - name: Create draft with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=(HomeAuction-Portable.exe HomeAuction-x86_64.AppImage HomeAuction-linux-x64.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            flags+=(--verify-tag)
+          elif [[ -n "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")" ]]; then
+            echo "Tag $TAG already exists. Use a new version."
+            exit 1
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "HomeAuction $TAG" \
+            --generate-notes "${flags[@]}" "${files[@]}" SHA256SUMS.txt

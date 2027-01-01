@@ -1,8 +1,8 @@
 {
   "name": "homeauction-desktop",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "private": true,
-  "description": "Windows desktop launcher for HomeAuction",
+  "description": "Desktop launcher for HomeAuction",
   "author": "HomeAuction",
   "main": "main.js",
   "scripts": {

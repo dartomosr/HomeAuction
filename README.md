@@ -8,13 +8,31 @@
 
 Готовый портативный клиент опубликован в GitHub Releases:
 
-[**Скачать HomeAuction v1.0.0-rc.1**](https://github.com/dartomosr/HomeAuction/releases/tag/v1.0.0-rc.1)
+[**Скачать HomeAuction**](https://github.com/dartomosr/HomeAuction/releases)
 
 1. Скачайте самораспаковывающийся архив `HomeAuction-Portable.exe` (или архив с папкой `HomeAuction`).
 2. Распакуйте его в любую удобную папку на компьютере.
 3. Запустите **`HomeAuction.exe`** — сервер и туннель для друзей запустятся автоматически.
 
-### Вариант 2. Запуск из исходного кода (требуется Node.js)
+### Вариант 2. Linux x64 (без установки Node.js)
+
+Скачайте `HomeAuction-x86_64.AppImage` со [страницы релизов](https://github.com/dartomosr/HomeAuction/releases). В каталоге загрузки выполните
+
+```bash
+chmod +x HomeAuction-x86_64.AppImage
+./HomeAuction-x86_64.AppImage
+```
+
+Если FUSE недоступен, скачайте `HomeAuction-linux-x64.tar.gz` и выполните
+
+```bash
+tar -xzf HomeAuction-linux-x64.tar.gz
+./HomeAuction/HomeAuction
+```
+
+Сервер и публичный туннель запускаются автоматически. Для игры в локальной сети без автоматического туннеля используйте `HOMEAUCTION_LOCAL_ONLY=1 ./HomeAuction-x86_64.AppImage`. Кнопка «Свернуть в трей» оставляет игру активной. Если панель не отображает значок, повторный запуск вернёт окно. **На Linux закрытие окна завершает игру и останавливает сервер.**
+
+### Вариант 3. Запуск из исходного кода (требуется Node.js)
 
 - **Windows (сервер + туннель):** запустите `start.bat`.
 - **Linux / macOS (сервер + туннель):** выполните `./start.sh`.
@@ -80,13 +98,13 @@
 | **Фаза пула (`POOL`)** *(внутри комнаты)* | Сохраняет ваш **личный пресет**: только ваши варианты, ваши вложенные очки и пометки `ДОП`. | Импортирует **только новые названия** с `0` очков в ваши свободные обычные слоты (повторы и лишние строки сверх лимита пропускаются). |
 | **Колесо и финал** *(`REVEAL` / `FINISHED`)* | Сохраняет **полный слепок игры**: все варианты комнаты с их итоговыми суммарными очками и флагами `ДОП`. | Загрузка во время вращения колеса недоступна. |
 
-## Настольный клиент для Windows и сборка
+## Настольный клиент для Windows и Linux
 
-Готовый клиент избавляет от необходимости устанавливать Node.js или настраивать консоль. Рекомендуемая сборка — [HomeAuction v1.0.0-rc.1 в GitHub Releases](https://github.com/dartomosr/HomeAuction/releases/tag/v1.0.0-rc.1); клиент также можно собрать локально из исходников.
+Готовый клиент избавляет от необходимости устанавливать Node.js или настраивать консоль. Рекомендуемая сборка — [HomeAuction в GitHub Releases](https://github.com/dartomosr/HomeAuction/releases); клиент также можно собрать локально из исходников.
 
-### Инструкция для пользователя (запуск готовой версии)
+### Запуск готовой версии Windows
 
-1. Скачайте рекомендуемый релиз [HomeAuction v1.0.0-rc.1](https://github.com/dartomosr/HomeAuction/releases/tag/v1.0.0-rc.1) (`HomeAuction-Portable.exe` или архив `HomeAuction`).
+1. Скачайте рекомендуемый релиз [HomeAuction](https://github.com/dartomosr/HomeAuction/releases) (`HomeAuction-Portable.exe` или архив `HomeAuction`).
    - Если вы скачали **`HomeAuction-Portable.exe`**, запустите его, выберите папку в окне 7-Zip и нажмите «Extract». Это самораспаковывающийся архив (не установщик): распаковывать его нужно только один раз, все файлы останутся в выбранной папке.
    - Не переносите `HomeAuction.exe` отдельно от папок `resources/` и `server/`.
 2. Откройте распакованную папку и запустите **`HomeAuction.exe`**.
@@ -163,7 +181,22 @@
 
 ### Инструкция для разработчика (сборка дистрибутива)
 
-Для сборки на Windows x64 потребуется **Node.js 22+**.
+Для обеих платформ рекомендуется **Node.js 24** с npm. Выполните `npm ci` из корня проекта.
+
+На Linux x64 запустите `npm run build:linux`. Для сборки нужен GNU tar с gzip. Скрипт проверяет SHA-256 загружаемых инструментов и cloudflared, собирает AppImage и tar.gz в `dist/`. Для запуска из исходников на обеих системах используйте `npm run start:desktop`.
+
+#### Автоматическая сборка и черновик релиза
+
+В [Actions → Build & Release](https://github.com/dartomosr/HomeAuction/actions/workflows/release.yml) нажмите **Run workflow**, выберите ветку и укажите новую версию с префиксом `v`, например `v1.0.0-rc.4`. Другой способ запуска — отправить тег на коммит с файлом workflow.
+
+```bash
+git tag v1.0.0-rc.4
+git push origin v1.0.0-rc.4
+```
+
+Выберите один способ для каждой версии. GitHub запускает тесты и проверяет собранные пакеты на Linux и Windows. После успеха обеих сборок в Releases появится черновик с EXE, AppImage, tar.gz и `SHA256SUMS.txt`. Скачайте файлы, проверьте описание и нажмите **Publish release**, когда будете готовы. Версии с суффиксом вроде `-rc.4` отмечаются как предварительные.
+
+#### Локальная сборка Windows x64
 
 | Команда | Назначение |
 | --- | --- |
@@ -180,6 +213,7 @@
 
 ```powershell
 npm ci
+node node_modules/electron/install.js
 npm run build:all
 ```
 
